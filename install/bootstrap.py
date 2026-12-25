@@ -202,14 +202,23 @@ def main(argv: list[str] | None = None) -> int:
 
         # -I ile izole sürüm raporu (yerel dizindeki spectra/ gölgeleyemesin)
         ver = subprocess.check_output([str(vpy), "-I", "-m", "spectra.cli", "--version"], text=True).strip()
-        print(f"✔ Spectra {ver} kuruldu → {dst_bin}")
+        is_tr = (os.environ.get("SPECTRA_LANG") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower().startswith("tr")
+        if sys.platform == "win32" and not os.environ.get("SPECTRA_LANG"):
+            try:
+                import ctypes
+                is_tr = (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0xFF) == 0x1F
+            except Exception:
+                pass
+        print(f"✔ {'kuruldu' if is_tr else 'installed'}: spectra {ver} -> {dst_bin}")
         if args.modify_path:
             _modify_unix_path(bin_dir)
         elif sys.platform == "win32":
-            print(f'  PATH\'e eklemek için (CMD):        setx PATH "%PATH%;{bin_dir}"')
-            print(f'  PATH\'e eklemek için (PowerShell): [Environment]::SetEnvironmentVariable("Path", $env:Path + ";{bin_dir}", "User")')
+            lbl = "ipucu (PATH)" if is_tr else "hint (PATH)"
+            print(f'  {lbl} CMD:        setx PATH "%PATH%;{bin_dir}"')
+            print(f'  {lbl} PowerShell: [Environment]::SetEnvironmentVariable("Path", $env:Path + ";{bin_dir}", "User")')
         else:
-            print(f"  PATH'e eklemek için: export PATH=\"{bin_dir}:$PATH\"")
+            lbl = "ipucu (PATH)" if is_tr else "hint (PATH)"
+            print(f'  {lbl}: export PATH="{bin_dir}:$PATH"')
     return 0
 
 

@@ -10,13 +10,14 @@ from pathlib import Path
 
 from .. import __version__
 from ..core.config import CONFIG_FILENAME, find_config_file
+from ..core.i18n import cli_error, suggest, t as _t
 
 
 def _root(arg: str | None) -> Path:
     p = Path(arg or os.getcwd()).resolve()
     for c in [p, *p.parents]:
         if (c / CONFIG_FILENAME).exists(): return c
-    raise SystemExit(f"{CONFIG_FILENAME} bulunamadı (proje kökünde misiniz?)")
+    raise SystemExit(cli_error(_t("config_not_found", file=CONFIG_FILENAME)))
 
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
@@ -38,7 +39,9 @@ def scaffold(dest: Path, template: str, display_name: str) -> None:
     """`_base` + seçilen şablonu `dest`'e bindirir (şablon, base'i ezer), adı/kimliği yerleştirir, gerekirse kaynak kodunu üretir."""
     import json
     avail = list_templates()
-    if template not in avail: raise SystemExit(f"bilinmeyen şablon: {template!r}. Seçenekler: {', '.join(avail)}")
+    if template not in avail:
+        hint = suggest(template, avail.keys())
+        raise SystemExit(cli_error(_t("unknown_template", name=template, avail=", ".join(avail)), hint))
     ign = shutil.ignore_patterns("node_modules", ".venv", "__pycache__", "dist", "build", "generated_*", "template.json")
     for layer in (TEMPLATES / "_base", TEMPLATES / template):
         if layer.is_dir(): shutil.copytree(layer, dest, ignore=ign, dirs_exist_ok=True)
@@ -63,14 +66,16 @@ def scaffold(dest: Path, template: str, display_name: str) -> None:
 def cmd_new(a):
     if a.list:
         for n, m in list_templates().items():
-            print(f"  {n:<9}{'(varsayılan) ' if n == DEFAULT_TEMPLATE else '':<13}{m.get('title', '')} — {m.get('description', '')}")
+            tag = _t("default_tag") if n == DEFAULT_TEMPLATE else ""
+            print(f"  {n:<9}{tag:<13}{m.get('title', '')} — {m.get('description', '')}")
         return
-    if not a.name: raise SystemExit("proje adı gerekli: spectra new <ad> [-t şablon]   (şablonlar: spectra new --list)")
+    if not a.name: raise SystemExit(cli_error(_t("project_name_required")))
     dest = Path(a.name).resolve()
-    if dest.exists() and any(dest.iterdir()): raise SystemExit(f"{dest} boş değil")
+    if dest.exists() and any(dest.iterdir()): raise SystemExit(cli_error(_t("dir_not_empty", path=dest)))
     scaffold(dest, a.template, Path(a.name).name)
     meta = list_templates()[a.template]
-    print(f"✔ {dest} oluşturuldu (şablon: {a.template})\n  cd {a.name} && spectra dev" + ("   # Node.js/npm gerekir" if meta.get("needs_node") else ""))
+    note = _t("needs_node_note") if meta.get("needs_node") else ""
+    print(f"{_t('project_created', path=dest, template=a.template)}\n{_t('project_next', name=a.name)}{note}")
 
 
 def cmd_dev(a):
@@ -101,13 +106,13 @@ def cmd_typegen(a):
     from ..core.config import Config
     entry = root / Config.load(find_config_file(root)).get("backend.entry")
     subprocess.run([str(py), str(entry)], cwd=root, env=em.child_env(root, {"FW_TYPEGEN": "1", "FW_DRIVER": "headless"}), check=True)
-    print("✔ generated_api.d.ts / generated_resources.* güncellendi")
+    print(_t("typegen_done"))
 
 
 def cmd_schema(a):
     from ..core.schema import write_schema
     root = _root(a.path); write_schema(root)
-    print(f"✔ {root / 'spectra.schema.json'}\n  config'inizin başına şunu ekleyin (IDE otomatik tamamlama + hover açıklamaları):  \"$schema\": \"./spectra.schema.json\"")
+    print(f"{_t('schema_written', path=root / 'spectra.schema.json')}\n{_t('schema_hint')}")
 
 
 def cmd_docs(a):
@@ -122,7 +127,7 @@ def cmd_ci(a):
     needs_node = (root / cfg.get("frontend.dir") / "package.json").exists()
     dst = root / ".github" / "workflows" / "build.yml"; dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(github_workflow(a.framework, a.python, out, needs_node=needs_node), encoding="utf-8")
-    print(f"✔ {dst.relative_to(root)} (ubuntu-22.04 · windows · macos). Tag (v*) itince her platform kendi runner'ında derlenir.")
+    print(_t("ci_written", path=dst.relative_to(root)))
 
 
 def cmd_doctor(a):
@@ -172,30 +177,30 @@ def cmd_devkit(a):
                 from_file=Path(a.from_file) if a.from_file else None,
                 vsix=a.vsix,
             )
-            print(f"✔ DevKit (prism) {res['version']} kuruldu → {res['path']}")
+            print(_t("devkit_installed", version=res["version"], path=res["path"]))
         elif act == "update":
             res = devkit.update(channel=a.channel, vsix=a.vsix)
             if res["updated"]:
-                print(f"✔ DevKit (prism) {res['version']} sürümüne güncellendi")
+                print(_t("devkit_updated", version=res["version"]))
             else:
-                print(f"✔ DevKit zaten güncel ({res['version']})")
+                print(_t("devkit_uptodate", version=res["version"]))
         elif act == "remove":
-            print("✔ DevKit kaldırıldı" if devkit.remove() else "DevKit zaten kurulu değil")
+            print(_t("devkit_removed") if devkit.remove() else _t("devkit_not_installed"))
         elif act == "link":
             target = devkit.link(a.target)
-            print(f"✔ DevKit bağlandı → {target}")
+            print(_t("devkit_linked", target=target))
         elif act == "unlink":
-            print("✔ DevKit bağı kaldırıldı" if devkit.unlink() else "aktif DevKit bağı yok")
+            print(_t("devkit_unlinked") if devkit.unlink() else _t("devkit_no_link"))
         elif act == "status":
             st = devkit.status()
-            active = st["link"] or st["current"] or "kurulu değil"
-            compat = "uyumlu" if st["compat"]["ok"] else f"uyumsuz ({st['compat']['reason']})"
-            print(f"DevKit (prism): {st['current_version'] or '—'} · durum: {compat}")
-            print(f"  etkin yol: {active}")
+            active = st["link"] or st["current"] or _t("devkit_not_installed")
+            compat = _t("devkit_status_compat") if st["compat"]["ok"] else _t("devkit_status_incompat", reason=st["compat"]["reason"])
+            print(_t("devkit_status_line", version=st["current_version"] or "—", compat=compat))
+            print(_t("devkit_active_path", path=active))
             if st["installed"]:
-                print(f"  kurulu sürümler: {', '.join(st['installed'])}")
+                print(_t("devkit_installed_list", versions=", ".join(st["installed"])))
     except (devkit.DevkitError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
-        raise SystemExit(f"[devkit] {exc}")
+        raise SystemExit(f"[devkit] {cli_error(str(exc))}")
 
 
 def cmd_self(a):
@@ -205,17 +210,30 @@ def cmd_self(a):
         if act == "check":
             res = selfupdate.check(channel=a.channel)
             if res["update_available"]:
-                print(f"Yeni sürüm var: {res['current']} → {res['latest']} (`spectra self update`)")
+                print(_t("self_update_available", current=res["current"], latest=res["latest"]))
             else:
-                print(f"✔ Spectra güncel ({res['current']})")
+                print(_t("self_uptodate", current=res["current"]))
         elif act == "update":
             res = selfupdate.update(force=a.force, channel=a.channel)
             if res["updated"]:
-                print(f"✔ Spectra {res['previous']} → {res['version']} güncellendi")
+                print(_t("self_updated", previous=res["previous"], version=res["version"]))
             else:
-                print(f"✔ Spectra zaten güncel ({res['current']})")
+                print(_t("self_uptodate", current=res["current"]))
     except (selfupdate.SelfUpdateError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
-        raise SystemExit(f"[self] {exc}")
+        raise SystemExit(f"[self] {cli_error(str(exc))}")
+
+
+class _SpectraParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        import re
+        hint = None
+        m = re.search(r"invalid choice: '([^']+)' \(choose from ([^)]+)\)", message)
+        if m:
+            bad = m.group(1)
+            choices = [c.strip().strip("'\"") for c in m.group(2).split(",")]
+            prefix = f"{self.prog} " if self.prog else ""
+            hint = suggest(bad, choices, prefix=prefix)
+        self.exit(2, cli_error(_t("cli_invalid_arg", msg=message), hint) + "\n")
 
 
 def main(argv=None):
@@ -225,7 +243,7 @@ def main(argv=None):
                 _stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    ap = argparse.ArgumentParser(prog="spectra", description="Spectra: Python + native webview masaüstü framework'ü")
+    ap = _SpectraParser(prog="spectra", description=_t("cli_desc"))
     ap.add_argument("--version", action="version", version=__version__)
     sp = ap.add_subparsers(dest="cmd", required=True)
     s = sp.add_parser("new", help="şablondan yeni proje"); s.add_argument("name", nargs="?")

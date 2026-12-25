@@ -26,8 +26,8 @@ def check_target(target: str) -> None:
     """Nuitka ve PyInstaller ÇAPRAZ DERLEME YAPMAZ: çıktı her zaman çalıştığınız platform içindir.
     Başka platform için derleme = o platformda çalışan bir CI işi (bkz. `spectra ci github`)."""
     if target in ("native", host_name()): return
-    raise SystemExit(f"[build] --target {target}: bu makine {host_name()}; Nuitka/PyInstaller çapraz derleme desteklemez.\n"
-                     f"        {target} paketi için o platformda derleyin; otomasyon için: `spectra ci github` (platform matrisli iş akışı üretir).")
+    from ..core.i18n import cli_error, t
+    raise SystemExit("[build] " + cli_error(t("cross_compile_err", target=target, host=host_name())))
 
 
 def _distro_ids() -> list[str]:
@@ -216,8 +216,8 @@ def run_preflight(comp: str, mode: str, log: Callable[..., None] = print, root: 
     errors, warnings = preflight(comp, mode, root=root)
     for w in warnings: log("[build] ⚠", w)
     if errors:
-        raise SystemExit("[build] derleme başlatılamadı — eksik sistem bağımlılıkları:\n  • " + "\n  • ".join(errors) +
-                         "\n  (kontrolü atlamak için: --skip-preflight)")
+        from ..core.i18n import cli_error, t
+        raise SystemExit("[build] " + cli_error(t("preflight_failed", items="\n  • ".join(errors))))
 
 
 def make_archive(src: Path, out: Path, name: str, version: str) -> Path:

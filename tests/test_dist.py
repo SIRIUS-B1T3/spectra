@@ -422,7 +422,7 @@ class DistInstallerTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf2):
             cli_main.main(["devkit", "status"])
         self.assertIn("0.1.0", buf2.getvalue())
-        self.assertIn("uyumlu", buf2.getvalue())
+        self.assertTrue("uyumlu" in buf2.getvalue() or "compatible" in buf2.getvalue())
 
     def test_19_cli_errors_exit_cleanly_without_traceback(self):
         os.environ.pop("SPECTRA_FEED_DEVKIT", None)
@@ -430,6 +430,48 @@ class DistInstallerTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             cli_main.main(["devkit", "install"])
         self.assertIn("[devkit]", str(cm.exception))
+
+    def test_20_win32_selfupdate_runs_synchronously_and_syncs_bin_exe(self):
+        venv_dir = self.tmp / "venv" / "Scripts"
+        bin_dir = self.tmp / "home" / "bin"
+        venv_dir.mkdir(parents=True)
+        bin_dir.mkdir(parents=True)
+        venv_exe = venv_dir / "spectra.exe"
+        bin_exe = bin_dir / "spectra.exe"
+        venv_exe.write_bytes(b"new-spectra-0.5.2")
+        bin_exe.write_bytes(b"old-spectra-0.5.0")
+
+        synced = selfupdate._win32_sync_bin_exe(venv_exe, bin_exe)
+        self.assertTrue(synced)
+        self.assertEqual(bin_exe.read_bytes(), b"new-spectra-0.5.2")
+        self.assertEqual((bin_dir / "spectra.exe.old").read_bytes(), b"old-spectra-0.5.0")
+
+        # platform="win32" çağrısı Popen değil senkron runner kullanmalı ve wheel mevcutken çalışmalı
+        cw = _make_core_wheel(self.tmp / "c52.whl", "0.5.2")
+        self.srv.add_core_release("0.5.2", cw)
+        seen_exists: list[bool] = []
+
+        def fake_run(argv, **kw):
+            seen_exists.append(Path(argv[-1]).is_file())
+
+        res = selfupdate.update(home=self.home, force=True, current_version="0.5.0", run=fake_run, platform="win32")
+        self.assertTrue(res["updated"])
+        self.assertEqual(seen_exists, [True])
+
+    def test_21_i18n_and_cli_did_you_mean(self):
+        from spectra.core import i18n
+        with mock.patch.dict(os.environ, {"SPECTRA_LANG": "tr"}):
+            self.assertEqual(i18n.detect_lang(), "tr")
+            self.assertIn("bunu mu demek istediniz?", i18n.suggest("updte", ["check", "update"], prefix="spectra self "))
+        with mock.patch.dict(os.environ, {"SPECTRA_LANG": "en"}):
+            self.assertEqual(i18n.detect_lang(), "en")
+            self.assertIn("did you mean 'spectra self update'?", i18n.suggest("updte", ["check", "update"], prefix="spectra self "))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    cli_main.main(["self", "updte"])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("did you mean 'spectra self update'?", err.getvalue())
 
 
 if __name__ == "__main__":

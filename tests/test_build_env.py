@@ -133,7 +133,7 @@ class CiTests(unittest.TestCase):
         self.assertNotIn("actions/setup-node@v4", yml)
         other = "windows" if buildenv.host_name() != "windows" else "linux"
         r = subprocess.run([sys.executable, "-m", "spectra.cli", "build", "--target", other, "--path", str(tmp)], env=env, capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0); self.assertIn("çapraz derleme desteklemez", r.stderr)
+        self.assertNotEqual(r.returncode, 0); self.assertTrue("çapraz derleme desteklemez" in r.stderr or "cross-compilation" in r.stderr, r.stderr)
 
 
 class LinuxCompatTests(unittest.TestCase):
