@@ -56,6 +56,31 @@ class InstallerTests(unittest.TestCase):
             self.assertIn("SHA-256", r2.stderr)
             self.assertFalse((home / "venv").exists())
 
+    def test_modify_unix_path_respects_active_shell(self):
+        if sys.platform == "win32":
+            self.skipTest("Unix testi")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("spectra_bootstrap", INSTALL_DIR / "bootstrap.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            (home / ".bashrc").write_text("# bash\n", encoding="utf-8")
+            (home / ".zshrc").write_text("# zsh\n", encoding="utf-8")
+            bin_dir = home / ".spectra" / "bin"
+
+            # SHELL=zsh iken .bashrc mevcut olsa bile .zshrc güncellenmeli
+            rc = mod._modify_unix_path(bin_dir, home_dir=home, shell="/usr/bin/zsh")
+            self.assertEqual(rc, home / ".zshrc")
+            self.assertIn(str(bin_dir), (home / ".zshrc").read_text(encoding="utf-8"))
+            self.assertNotIn(str(bin_dir), (home / ".bashrc").read_text(encoding="utf-8"))
+
+            # SHELL=fish iken config.fish güncellenmeli
+            rc_fish = mod._modify_unix_path(bin_dir, home_dir=home, shell="/usr/bin/fish")
+            self.assertEqual(rc_fish, home / ".config" / "fish" / "config.fish")
+            self.assertIn(f'fish_add_path "{bin_dir}"', rc_fish.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,11 +17,17 @@ from .base import Driver, WindowConfig
 P = c_void_p
 
 
-def _lib(*names: str):
+def _lib_with_errors(*names: str):
+    errs: list[str] = []
     for n in names:
-        try: return C.CDLL(n)
-        except OSError: continue
-    return None
+        try: return C.CDLL(n), []
+        except OSError as e: errs.append(f"{n}: {e}")
+    return None, errs
+
+
+def _lib(*names: str):
+    lib, _ = _lib_with_errors(*names)
+    return lib
 
 
 def _fn(lib, name: str, res, *args):
@@ -57,17 +63,24 @@ class LinuxWebKitDriver(Driver):
 
     def __init__(self, cfg: WindowConfig, handler):
         super().__init__(cfg, handler)
-        self.gobj = _lib("libgobject-2.0.so.0"); self.glib = _lib("libglib-2.0.so.0")
-        self.gio = _lib("libgio-2.0.so.0"); self.gtk = _lib("libgtk-3.so.0"); self.gdk = _lib("libgdk-3.so.0")
-        self.wk = _lib("libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37")
+        load_errs: list[str] = []
+        def _load(*names: str):
+            lib, errs = _lib_with_errors(*names)
+            if not lib: load_errs.extend(errs)
+            return lib
+
+        self.gobj = _load("libgobject-2.0.so.0"); self.glib = _lib("libglib-2.0.so.0")
+        self.gio = _lib("libgio-2.0.so.0"); self.gtk = _load("libgtk-3.so.0"); self.gdk = _lib("libgdk-3.so.0")
+        self.wk = _load("libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37")
         self.jsc = _lib("libjavascriptcoregtk-4.1.so.0", "libjavascriptcoregtk-4.0.so.18")
         self.soup = _lib("libsoup-3.0.so.0", "libsoup-2.4.so.1")
         if not (self.gtk and self.wk and self.gobj):
+            detail = ("\n  dlopen ayrıntısı:\n    - " + "\n    - ".join(load_errs)) if load_errs else ""
             raise RuntimeError(
-                "GTK3/WebKit2GTK bulunamadı. Kurulum:\n"
+                "GTK3/WebKit2GTK yüklenemedi. Kurulum:\n"
                 "  Debian/Ubuntu: sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0\n"
                 "  Fedora:        sudo dnf install gtk3 webkit2gtk4.1\n"
-                "  Arch:          sudo pacman -S gtk3 webkit2gtk-4.1")
+                "  Arch:          sudo pacman -S gtk3 webkit2gtk-4.1" + detail)
         self._keep: list = []                     # callback'lerin GC'lenmesini önler
         self.window = self.view = self.ucm = None
         self._last_btn = (1, 0.0, 0.0, 0)         # (button, x_root, y_root, time)

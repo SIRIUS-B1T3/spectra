@@ -118,9 +118,10 @@ def cmd_docs(a):
 def cmd_ci(a):
     from .buildenv import github_workflow
     from ..core.config import Config
-    root = _root(a.path); out = Config.load(find_config_file(root)).get("build.output")
+    root = _root(a.path); cfg = Config.load(find_config_file(root)); out = cfg.get("build.output")
+    needs_node = (root / cfg.get("frontend.dir") / "package.json").exists()
     dst = root / ".github" / "workflows" / "build.yml"; dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(github_workflow(a.framework, a.python, out), encoding="utf-8")
+    dst.write_text(github_workflow(a.framework, a.python, out, needs_node=needs_node), encoding="utf-8")
     print(f"✔ {dst.relative_to(root)} (ubuntu-22.04 · windows · macos). Tag (v*) itince her platform kendi runner'ında derlenir.")
 
 
@@ -218,6 +219,12 @@ def cmd_self(a):
 
 
 def main(argv=None):
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     ap = argparse.ArgumentParser(prog="spectra", description="Spectra: Python + native webview masaüstü framework'ü")
     ap.add_argument("--version", action="version", version=__version__)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -247,7 +254,8 @@ def main(argv=None):
     s = sp.add_parser("schema", help="IDE için spectra.schema.json yaz (otomatik tamamlama)"); s.add_argument("--path"); s.set_defaults(f=cmd_schema)
     s = sp.add_parser("docs", help="config başvuru belgesini şemadan üret"); s.add_argument("--out", default="docs/config.md"); s.set_defaults(f=cmd_docs)
     s = sp.add_parser("ci", help="CI iş akışı üret (platform matrisi)"); s.add_argument("provider", choices=["github"])
-    s.add_argument("--path"); s.add_argument("--framework", default="spectra", help="pip belirteci (ör. git+https://…)")
+    default_fw = f"https://github.com/SIRIUS-B1T3/spectra/releases/download/v{__version__}/spectra-{__version__}-py3-none-any.whl"
+    s.add_argument("--path"); s.add_argument("--framework", default=default_fw, help="pip belirteci (varsayılan: resmi GitHub release .whl)")
     s.add_argument("--python", default="3.12"); s.set_defaults(f=cmd_ci)
     s = sp.add_parser("typegen", help="TS/Python tiplerini yeniden üret"); s.add_argument("--path"); s.set_defaults(f=cmd_typegen)
     s = sp.add_parser("doctor", help="ortam denetimi"); s.set_defaults(f=cmd_doctor)

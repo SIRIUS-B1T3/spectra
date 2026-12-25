@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-OWNER = "__OWNER__"
+OWNER = "SIRIUS-B1T3"
 PLACEHOLDER = "__OWN" + "ER__"
 REPO = "spectra"
 API_BASE = "https://api.github.com"
@@ -129,18 +129,42 @@ def _acquire_verified_wheel(args, tmp_dir: Path) -> Path:
     return whl_path
 
 
-def _modify_unix_path(bin_dir: Path) -> None:
+def _modify_unix_path(bin_dir: Path, home_dir: Path | None = None, shell: str | None = None) -> Path | None:
     if sys.platform == "win32":
-        return
+        return None
+    home = home_dir or Path.home()
+    sh_name = Path(shell if shell is not None else os.environ.get("SHELL", "")).name
+    if sh_name == "fish":
+        rc = home / ".config" / "fish" / "config.fish"
+        rc.parent.mkdir(parents=True, exist_ok=True)
+        txt = rc.read_text(encoding="utf-8", errors="ignore") if rc.is_file() else ""
+        if str(bin_dir) not in txt:
+            rc.write_text(txt + f'\nfish_add_path "{bin_dir}"\n', encoding="utf-8")
+            print(f"[install] PATH eklendi → {rc}")
+        return rc
+
     line = f'\nexport PATH="{bin_dir}:$PATH"\n'
-    for name in (".bashrc", ".zshrc", ".profile"):
-        rc = Path.home() / name
+    preferred = ".zshrc" if sh_name == "zsh" else ".bashrc" if sh_name == "bash" else None
+    candidates = [preferred] if preferred else []
+    for name in (".zshrc", ".bashrc", ".profile"):
+        if name not in candidates:
+            candidates.append(name)
+
+    target: Path | None = None
+    for name in candidates:
+        rc = home / name
         if rc.is_file():
-            txt = rc.read_text(encoding="utf-8", errors="ignore")
-            if str(bin_dir) not in txt:
-                rc.write_text(txt + line, encoding="utf-8")
-                print(f"[install] PATH eklendi → {rc}")
-            return
+            target = rc
+            break
+    if target is None and preferred:
+        target = home / preferred
+    if target is None:
+        return None
+    txt = target.read_text(encoding="utf-8", errors="ignore") if target.is_file() else ""
+    if str(bin_dir) not in txt:
+        target.write_text(txt + line, encoding="utf-8")
+        print(f"[install] PATH eklendi → {target}")
+    return target
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✔ Spectra {ver} kuruldu → {dst_bin}")
         if args.modify_path:
             _modify_unix_path(bin_dir)
+        elif sys.platform == "win32":
+            print(f'  PATH\'e eklemek için (CMD):        setx PATH "%PATH%;{bin_dir}"')
+            print(f'  PATH\'e eklemek için (PowerShell): [Environment]::SetEnvironmentVariable("Path", $env:Path + ";{bin_dir}", "User")')
         else:
             print(f"  PATH'e eklemek için: export PATH=\"{bin_dir}:$PATH\"")
     return 0

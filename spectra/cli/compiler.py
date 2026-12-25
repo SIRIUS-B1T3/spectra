@@ -273,6 +273,45 @@ def append_blob(exe: Path, blob: bytes) -> None:
     with open(exe, "ab") as f: f.write(blob)
 
 
+# Linux standalone derlemelerinde hedef sistemin GTK3/WebKit2GTK/Pango/libsoup kütüphaneleri çalışma anında
+# dinamik yüklenir. Eski bir derleme ortamından (ör. ubuntu-22.04) `$ORIGIN` dizinine kopyalanan bu temel
+# grafik/font/sıkıştırma/X11/C++ kütüphaneleri, daha yeni dağıtımlardaki (Arch/Fedora/Debian Testing) sistem
+# GTK3/WebKit2GTK ile sembol çakışmasına yol açar (ör. FcConfigSetDefaultSubstitute, BrotliDecoderAttachDictionary).
+# Yalnız standart (mangled olmayan) `lib<ad>.so(.N)*` dosyaları ayıklanır; Pillow/NumPy gibi wheel içi
+# `libfoo-<hash>.so` dosyalarına dokunulmaz.
+_LINUX_HOST_LIB_RE = re.compile(
+    r"^lib("
+    r"fontconfig|freetype|harfbuzz(?:-[a-z0-9]+)?|png16|expat|uuid|fribidi|graphite2|"
+    r"cairo(?:-[a-z0-9]+)?|pango(?:[a-z0-9-]+)?|pixman-1|gdk_pixbuf-2\.0|"
+    r"brotlidec|brotlicommon|brotlienc|z|zstd|lzma|ffi|sqlite3|stdc\+\+|gcc_s|"
+    r"glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|"
+    r"gtk-3|gdk-3|atk-[0-9.]+|atk-bridge-2\.0|"
+    r"X11(?:-xcb)?|xcb(?:-[a-z0-9]+)?|Xext|Xrender|Xau|Xdmcp|Xft|Xss|Xfixes|Xrandr|Xcursor|Xi|Xdamage|Xcomposite|Xinerama|"
+    r"wayland-(?:client|cursor|egl|server)|xkbcommon(?:-[a-z0-9]+)?|drm|GL(?:X|dispatch)?|EGL|gbm"
+    r")\.so(?:\.\d+)*$"
+)
+
+
+def _prune_linux_host_libs(app_dir: Path, ctx: "BuildContext | None" = None) -> list[str]:
+    """Linux standalone çıktı klasöründen sistem GTK3/WebKit2GTK ile çakışacak paketlenmiş `.so` dosyalarını temizler."""
+    removed: list[str] = []
+    if not app_dir.is_dir():
+        return removed
+    for p in sorted(app_dir.rglob("*.so*")):
+        if not (p.is_file() or p.is_symlink()):
+            continue
+        if _LINUX_HOST_LIB_RE.match(p.name):
+            try:
+                p.unlink()
+                removed.append(p.relative_to(app_dir).as_posix())
+            except OSError:
+                pass
+    if removed and ctx is not None:
+        sample = ", ".join(removed[:6]) + ("…" if len(removed) > 6 else "")
+        ctx.log(f"Linux sistem uyumluluğu: {len(removed)} çakışan .so ayıklandı ({sample})")
+    return removed
+
+
 def _write_linux_desktop_entry(cfg: Config, root: Path, exe: Path, icon_src: str | None) -> None:
     """`.deb`/paketleme araçlarının elle yeniden yazmak zorunda kalmadığı bir başlangıç noktası olarak `exe`'nin yanına
     bir `.desktop` girişi (+ varsa simgenin bir kopyası) bırakır. Yalnız Linux'ta ve ikili gerçekten üretildiğinde çağrılır.
@@ -285,11 +324,12 @@ def _write_linux_desktop_entry(cfg: Config, root: Path, exe: Path, icon_src: str
         icon_dst = exe.parent / f"{exe.name}{Path(icon_src).suffix}"
         try:
             if not icon_dst.exists(): shutil.copy2(icon_src, icon_dst)
-            icon_line = f"Icon={icon_dst}\n"
+            icon_line = f"Icon={icon_dst.name}\n"
         except OSError:
             pass
-    entry = (f"[Desktop Entry]\nType=Application\nName={cfg.get('app.name')}\nComment={cfg.get('window.title') or cfg.get('app.name')}\n"
-             f"Exec=\"{exe}\"\n{icon_line}Terminal=false\nCategories=Utility;\n")
+    entry = (f"# Not: ~/.local/share/applications/ altına kurarken Exec ve Icon yollarını kurulum dizinine göre güncelleyin.\n"
+             f"[Desktop Entry]\nType=Application\nName={cfg.get('app.name')}\nComment={cfg.get('window.title') or cfg.get('app.name')}\n"
+             f"Exec=\"{exe.name}\"\n{icon_line}Terminal=false\nCategories=Utility;\n")
     try: (exe.parent / f"{cfg.get('app.id')}.desktop").write_text(entry, encoding="utf-8")
     except OSError: pass
 
@@ -474,6 +514,8 @@ def run_build(root: Path, blob_only: bool = False, no_frontend: bool = False, ta
         if (stage / "external").is_dir(): shutil.copytree(stage / "external", exe.parent, dirs_exist_ok=True); ctx.log(f"yan kaynaklar → {exe.parent}")
         if embed == "append": append_blob(exe, blob); ctx.log(f"gömülü blob ikilinin sonuna eklendi ({len(blob) / 2**20:.1f} MiB, Base64 yok)")
         if sys.platform not in ("win32", "darwin"):
+            if cfg.get("build.mode") != "onefile":
+                _prune_linux_host_libs(exe.parent, ctx)
             icon_cfg = cfg.get("window.icon")
             icon_src = str(root / icon_cfg) if icon_cfg else next(
                 (str(p) for entry in resource_entries(cfg) for p in (root / entry["dir"]).rglob("*")

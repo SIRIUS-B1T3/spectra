@@ -108,20 +108,67 @@ class CiTests(unittest.TestCase):
         try: import yaml
         except ImportError: self.skipTest("pyyaml yok")
         wf = yaml.safe_load(github_workflow("git+https://x/y.git", "3.12", "dist-app"))
+        self.assertEqual(wf["env"]["PYTHONUTF8"], "1")
+        self.assertEqual(wf["env"]["PYTHONIOENCODING"], "utf-8")
         job = wf["jobs"]["build"]
         self.assertEqual(job["strategy"]["matrix"]["os"], ["ubuntu-22.04", "windows-latest", "macos-latest"])
         self.assertEqual(job["runs-on"], "${{ matrix.os }}")
         runs = [s.get("run", "") for s in job["steps"]]
         self.assertTrue(any("patchelf" in r for r in runs)); self.assertIn("spectra build --archive", runs); self.assertIn('pip install "git+https://x/y.git"', runs)
+        uses = [s.get("uses", "") for s in job["steps"]]
+        self.assertIn("actions/setup-node@v4", uses)
+
+        wf_no_node = yaml.safe_load(github_workflow("git+https://x/y.git", "3.12", "dist-app", needs_node=False))
+        uses_no_node = [s.get("uses", "") for s in wf_no_node["jobs"]["build"]["steps"]]
+        self.assertNotIn("actions/setup-node@v4", uses_no_node)
 
     def test_cli_ci_and_target_errors(self):
         tmp = Path(tempfile.mkdtemp()); (tmp / "spectra.config.json").write_text(json.dumps({"build": {"output": "out-x"}}))
         env = {**os.environ, "PYTHONPATH": str(ROOT)}
         r = subprocess.run([sys.executable, "-m", "spectra.cli", "ci", "github", "--path", str(tmp)], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("out-x/*.zip", (tmp / ".github/workflows/build.yml").read_text())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        yml = (tmp / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("out-x/*.zip", yml)
+        self.assertIn("SIRIUS-B1T3/spectra/releases/download/", yml)
+        self.assertNotIn("actions/setup-node@v4", yml)
         other = "windows" if buildenv.host_name() != "windows" else "linux"
         r = subprocess.run([sys.executable, "-m", "spectra.cli", "build", "--target", other, "--path", str(tmp)], env=env, capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0); self.assertIn("çapraz derleme desteklemez", r.stderr)
+
+
+class LinuxCompatTests(unittest.TestCase):
+    def test_prune_linux_host_libs_removes_conflicting_and_keeps_mangled(self):
+        from spectra.cli.compiler import _prune_linux_host_libs
+        with tempfile.TemporaryDirectory() as td:
+            app = Path(td)
+            (app / "PIL").mkdir()
+            (app / "numpy/_core").mkdir(parents=True)
+            conflict = [
+                "libfontconfig.so.1", "libbrotlidec.so.1", "libbrotlicommon.so.1",
+                "libfreetype.so.6", "libX11.so.6", "libffi.so.8", "libstdc++.so.6",
+                "PIL/libbrotlidec.so.1",
+            ]
+            keep = [
+                "libpython3.12.so.1.0", "libssl.so.3", "libcrypto.so.3",
+                "PIL/libfreetype-abc12345.so", "numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so",
+            ]
+            for rel in conflict + keep:
+                (app / rel).write_bytes(b"elf")
+            removed = _prune_linux_host_libs(app)
+            self.assertEqual(sorted(removed), sorted(conflict))
+            for rel in conflict:
+                self.assertFalse((app / rel).exists(), f"silinmeliydi: {rel}")
+            for rel in keep:
+                self.assertTrue((app / rel).exists(), f"korunmalıydı: {rel}")
+
+    def test_linux_webkit_driver_reports_dlopen_error_details(self):
+        from spectra.drivers import linux_webkit
+        from spectra.drivers.base import WindowConfig
+        with mock.patch.object(linux_webkit.C, "CDLL", side_effect=OSError("undefined symbol: FcConfigSetDefaultSubstitute")):
+            with self.assertRaises(RuntimeError) as cm:
+                linux_webkit.LinuxWebKitDriver(WindowConfig(), None)
+        self.assertIn("dlopen ayrıntısı", str(cm.exception))
+        self.assertIn("FcConfigSetDefaultSubstitute", str(cm.exception))
 
 
 if __name__ == "__main__":

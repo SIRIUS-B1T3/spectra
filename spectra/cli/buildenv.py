@@ -243,6 +243,9 @@ name: build
 on:
   push: {{ tags: ["v*"] }}
   workflow_dispatch:
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
 jobs:
   build:
     strategy:
@@ -254,9 +257,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {{ python-version: "{python}" }}
-      - uses: actions/setup-node@v4
-        with: {{ node-version: "20" }}
-      - name: Sistem bağımlılıkları (Linux)
+{node_step}      - name: Sistem bağımlılıkları (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y patchelf ccache gcc
       - name: Sistem bağımlılıkları (macOS)
@@ -281,6 +282,12 @@ jobs:
             {output}/*.zip
 """
 
+_NODE_STEP = """\
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+"""
 
-def github_workflow(framework: str = "spectra", python: str = "3.12", output: str = "dist-app") -> str:
-    return WORKFLOW.format(framework=framework, python=python, output=output)
+
+def github_workflow(framework: str = "git+https://github.com/SIRIUS-B1T3/spectra.git", python: str = "3.12",
+                    output: str = "dist-app", needs_node: bool = True) -> str:
+    return WORKFLOW.format(framework=framework, python=python, output=output, node_step=_NODE_STEP if needs_node else "")

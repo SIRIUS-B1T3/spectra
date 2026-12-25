@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra"
-version = "0.5.0"
+version = "0.5.1"
 license = "GPL-3.0-only"
 description = "Spectra: Native-webview desktop framework: Python backend, JS/TS frontend, no bundled Chromium."
 requires-python = ">=3.10"
