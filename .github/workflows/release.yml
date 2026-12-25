@@ -1,0 +1,43 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build pytest
+      - name: Sürüm ve etiket doğrulama
+        run: python tools/check_version.py "${GITHUB_REF_NAME}"
+      - name: Resmî GitHub sahibini yerleştir (D-006)
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          sed -i "s/^GITHUB_OWNER: str = \"\"/GITHUB_OWNER: str = \"${REPO_OWNER}\"/" spectra/dist/official.py
+          sed -i "s/__OWNER__/${REPO_OWNER}/g" install/bootstrap.py install/install.sh install/install.ps1
+      - name: Testler
+        run: >
+          python -m pytest tests -q
+          --deselect tests/test_core.py::LinuxDevOriginE2E
+          --deselect tests/test_core.py::LinuxDriverE2E
+          --deselect tests/test_resources.py::RangeThroughRealWebKit
+      - name: Wheel, release.json ve SHA256SUMS üret
+        run: |
+          python -m build --wheel --outdir release-assets
+          cp install/bootstrap.py install/install.sh install/install.ps1 release-assets/
+          python tools/make_release_json.py release-assets/release.json
+          (cd release-assets && sha256sum *.whl bootstrap.py install.sh install.ps1 > SHA256SUMS)
+      - name: GitHub Release oluştur
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "Spectra ${GITHUB_REF_NAME}" \
+            --generate-notes

@@ -1,0 +1,4 @@
+{
+  "app": { "id": "com.example.app", "name": "App", "version": "0.1.0" },
+  "window": { "title": "App", "width": 900, "height": 600 }
+}

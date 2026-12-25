@@ -1,0 +1,11 @@
+{
+  "$schema": "./spectra.schema.json",
+  "app": { "id": "com.example.hello", "name": "Hello", "version": "0.1.0" },
+  "window": { "title": "Hello Spectra", "width": 1000, "height": 680, "min_width": 640, "min_height": 420,
+              "decorations": false, "transparent": true, "resizable": true, "devtools": true },
+  "tray": { "enabled": true, "close_to_tray": true, "tooltip": "Hello Spectra", "icon": "res://icons/logo.png",
+            "menu": [ { "id": "show", "label": "Göster" }, { "separator": true },
+                      { "id": "ping", "label": "Bildirim gönder" }, { "separator": true }, { "id": "quit", "label": "Çıkış" } ] },
+  "plugins": { "dir": "plugins", "enabled": "auto" },
+  "build": { "compiler": "nuitka", "mode": "standalone", "hooks": "build.py" }
+}

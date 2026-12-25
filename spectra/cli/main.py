@@ -1,0 +1,282 @@
+"""`spectra` komutu: new | dev | build | typegen | doctor | fetch-loader."""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .. import __version__
+from ..core.config import CONFIG_FILENAME, find_config_file
+
+
+def _root(arg: str | None) -> Path:
+    p = Path(arg or os.getcwd()).resolve()
+    for c in [p, *p.parents]:
+        if (c / CONFIG_FILENAME).exists(): return c
+    raise SystemExit(f"{CONFIG_FILENAME} bulunamadı (proje kökünde misiniz?)")
+
+
+TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
+DEFAULT_TEMPLATE = "hello"
+
+
+def list_templates() -> dict[str, dict]:
+    """Kullanılabilir şablonlar: ad → template.json (başlık/açıklama/needs_node). `_` ile başlayanlar (ör. `_base`) ortak katmandır."""
+    import json
+    out: dict[str, dict] = {}
+    for d in sorted(TEMPLATES.iterdir()) if TEMPLATES.is_dir() else []:
+        if d.is_dir() and not d.name.startswith("_"):
+            try: out[d.name] = json.loads((d / "template.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError): out[d.name] = {"title": d.name, "description": "", "needs_node": False}
+    return out
+
+
+def scaffold(dest: Path, template: str, display_name: str) -> None:
+    """`_base` + seçilen şablonu `dest`'e bindirir (şablon, base'i ezer), adı/kimliği yerleştirir, gerekirse kaynak kodunu üretir."""
+    import json
+    avail = list_templates()
+    if template not in avail: raise SystemExit(f"bilinmeyen şablon: {template!r}. Seçenekler: {', '.join(avail)}")
+    ign = shutil.ignore_patterns("node_modules", ".venv", "__pycache__", "dist", "build", "generated_*", "template.json")
+    for layer in (TEMPLATES / "_base", TEMPLATES / template):
+        if layer.is_dir(): shutil.copytree(layer, dest, ignore=ign, dirs_exist_ok=True)
+    slug = "".join(c for c in display_name.lower() if c.isalnum()) or "app"
+    pyp = dest / "pyproject.toml"
+    if pyp.exists(): pyp.write_text(pyp.read_text(encoding="utf-8").replace("__APP_SLUG__", slug), encoding="utf-8")
+    cfgp = dest / CONFIG_FILENAME; cfg = json.loads(cfgp.read_text(encoding="utf-8"))
+    cfg["app"].update(name=display_name, id=f"com.example.{slug}")
+    cfg = {"$schema": "./spectra.schema.json", **{k: v for k, v in cfg.items() if k != "$schema"}}
+    cfgp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    from ..core.schema import write_schema; write_schema(dest)
+    pj = dest / "frontend" / "package.json"
+    if pj.exists():
+        sdk = Path(__file__).resolve().parents[2] / "js_sdk"
+        pj.write_text(pj.read_text(encoding="utf-8").replace("__FW_JS_SDK__", sdk.as_posix() if sdk.is_dir() else "../../js_sdk"), encoding="utf-8")
+    if (dest / "resources").is_dir():                       # yalnız kaynak dizini olan şablonlarda (ör. example) kod üret
+        from ..core.resource_watcher import generate
+        ts = cfg.get("frontend", {}).get("resources_ts_out", "frontend/src/generated_resources.ts")
+        generate(dest / "resources", dest / "backend" / "generated_resources.py", (dest / ts) if ts else None)
+
+
+def cmd_new(a):
+    if a.list:
+        for n, m in list_templates().items():
+            print(f"  {n:<9}{'(varsayılan) ' if n == DEFAULT_TEMPLATE else '':<13}{m.get('title', '')} — {m.get('description', '')}")
+        return
+    if not a.name: raise SystemExit("proje adı gerekli: spectra new <ad> [-t şablon]   (şablonlar: spectra new --list)")
+    dest = Path(a.name).resolve()
+    if dest.exists() and any(dest.iterdir()): raise SystemExit(f"{dest} boş değil")
+    scaffold(dest, a.template, Path(a.name).name)
+    meta = list_templates()[a.template]
+    print(f"✔ {dest} oluşturuldu (şablon: {a.template})\n  cd {a.name} && spectra dev" + ("   # Node.js/npm gerekir" if meta.get("needs_node") else ""))
+
+
+def cmd_dev(a):
+    from .dev_server import run_dev
+    raise SystemExit(run_dev(_root(a.path), a.driver, a.inspect))
+
+
+def cmd_prism(a):
+    from ..core import tools
+    try:
+        cli_mod = tools.load_submodule("prism", "cli")
+        run = cli_mod.run
+    except tools.ToolIncompatible as e:
+        raise SystemExit(f"[prism] {e}")
+    except tools.ToolMissing as e:
+        raise SystemExit(f"[prism] {e}")
+    raise SystemExit(run(a, _root(a.path)))
+
+
+def cmd_build(a):
+    from .compiler import run_build
+    run_build(_root(a.path), blob_only=a.blob_only, no_frontend=a.no_frontend, target=a.target, archive=a.archive, skip_preflight=a.skip_preflight, locked=a.locked)
+
+
+def cmd_typegen(a):
+    from . import env_manager as em
+    root = _root(a.path); py = em.ensure_env(root)
+    from ..core.config import Config
+    entry = root / Config.load(find_config_file(root)).get("backend.entry")
+    subprocess.run([str(py), str(entry)], cwd=root, env=em.child_env(root, {"FW_TYPEGEN": "1", "FW_DRIVER": "headless"}), check=True)
+    print("✔ generated_api.d.ts / generated_resources.* güncellendi")
+
+
+def cmd_schema(a):
+    from ..core.schema import write_schema
+    root = _root(a.path); write_schema(root)
+    print(f"✔ {root / 'spectra.schema.json'}\n  config'inizin başına şunu ekleyin (IDE otomatik tamamlama + hover açıklamaları):  \"$schema\": \"./spectra.schema.json\"")
+
+
+def cmd_docs(a):
+    from ..core.schema import config_markdown
+    out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True); out.write_text(config_markdown(), encoding="utf-8"); print(f"✔ {out}")
+
+
+def cmd_ci(a):
+    from .buildenv import github_workflow
+    from ..core.config import Config
+    root = _root(a.path); out = Config.load(find_config_file(root)).get("build.output")
+    dst = root / ".github" / "workflows" / "build.yml"; dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(github_workflow(a.framework, a.python, out), encoding="utf-8")
+    print(f"✔ {dst.relative_to(root)} (ubuntu-22.04 · windows · macos). Tag (v*) itince her platform kendi runner'ında derlenir.")
+
+
+def cmd_doctor(a):
+    ok = lambda b: "✔" if b else "✘"
+    print(f"spectra {__version__} · Python {sys.version.split()[0]} · {sys.platform}")
+    print(f"{ok(shutil.which('node'))} node   {ok(shutil.which('npm') or shutil.which('npm.cmd'))} npm")
+    if sys.platform.startswith("linux"):
+        from ..drivers.linux_webkit import _lib
+        print(f"{ok(_lib('libgtk-3.so.0'))} libgtk-3   {ok(_lib('libwebkit2gtk-4.1.so.0', 'libwebkit2gtk-4.0.so.37'))} libwebkit2gtk (4.1/4.0)")
+        print(f"   oturum={os.environ.get('XDG_SESSION_TYPE')} masaüstü={os.environ.get('XDG_CURRENT_DESKTOP')} "
+              f"DISPLAY={os.environ.get('DISPLAY')} WAYLAND_DISPLAY={os.environ.get('WAYLAND_DISPLAY')} GDK_BACKEND={os.environ.get('GDK_BACKEND')}")
+        wk = _lib('libwebkit2gtk-4.1.so.0', 'libwebkit2gtk-4.0.so.37')
+        if wk:
+            v = [getattr(wk, f"webkit_get_{n}_version")() for n in ("major", "minor", "micro")]
+            print(f"   WebKitGTK {v[0]}.{v[1]}.{v[2]}")
+        ai = _lib('libayatana-appindicator3.so.1', 'libappindicator3.so.1')
+        print(f"{ok(ai)} libayatana-appindicator3 (sistem tepsisi) — KDE'de hazır; GNOME'da 'AppIndicator' uzantısı gerekir. Yoksa close_to_tray otomatik kapanır.")
+        nv = os.path.exists("/proc/driver/nvidia/version")
+        gpu_note = "YÜKLÜ → linux_gpu=auto, software seçer" if nv else "yok → linux_gpu=auto, native seçer"
+        print(f"   NVIDIA özel sürücüsü: {gpu_note}  (FW_LINUX_GPU={os.environ.get('FW_LINUX_GPU')})")
+        print("   Başlık çubuğu sorunu için: pencereye `xprop _MOTIF_WM_HINTS` ile tıklayın (decorations=false iken `0x2, 0x0, 0x0, …` beklenir).")
+        from .buildenv import host_name, install_hint, preflight
+        errs, warns = preflight("nuitka", "standalone")
+        print(f"{ok(not errs)} derleme ön koşulları (Nuitka): " + ("tamam" if not errs else "eksik var"))
+        for m in errs + warns: print("   -", m)
+    elif sys.platform == "win32":
+        from ..drivers.win32_webview2 import find_loader, runtime_version
+        print(f"{ok(find_loader())} WebView2Loader.dll ({find_loader() or 'spectra fetch-loader çalıştırın'})")
+        print(f"{ok(runtime_version())} WebView2 Runtime {runtime_version() or '(https://go.microsoft.com/fwlink/p/?LinkId=2124703)'}")
+    else:
+        print("WKWebView sistemle birlikte gelir.")
+
+
+def cmd_fetch_loader(a):
+    from ..drivers.win32_webview2 import fetch_loader
+    print("✔", fetch_loader())
+
+
+def cmd_devkit(a):
+    from ..dist import devkit, feed, home as home_mod
+    try:
+        act = a.dk_action
+        if act == "install":
+            res = devkit.install(
+                version=a.version,
+                channel=a.channel,
+                from_file=Path(a.from_file) if a.from_file else None,
+                vsix=a.vsix,
+            )
+            print(f"✔ DevKit (prism) {res['version']} kuruldu → {res['path']}")
+        elif act == "update":
+            res = devkit.update(channel=a.channel, vsix=a.vsix)
+            if res["updated"]:
+                print(f"✔ DevKit (prism) {res['version']} sürümüne güncellendi")
+            else:
+                print(f"✔ DevKit zaten güncel ({res['version']})")
+        elif act == "remove":
+            print("✔ DevKit kaldırıldı" if devkit.remove() else "DevKit zaten kurulu değil")
+        elif act == "link":
+            target = devkit.link(a.target)
+            print(f"✔ DevKit bağlandı → {target}")
+        elif act == "unlink":
+            print("✔ DevKit bağı kaldırıldı" if devkit.unlink() else "aktif DevKit bağı yok")
+        elif act == "status":
+            st = devkit.status()
+            active = st["link"] or st["current"] or "kurulu değil"
+            compat = "uyumlu" if st["compat"]["ok"] else f"uyumsuz ({st['compat']['reason']})"
+            print(f"DevKit (prism): {st['current_version'] or '—'} · durum: {compat}")
+            print(f"  etkin yol: {active}")
+            if st["installed"]:
+                print(f"  kurulu sürümler: {', '.join(st['installed'])}")
+    except (devkit.DevkitError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
+        raise SystemExit(f"[devkit] {exc}")
+
+
+def cmd_self(a):
+    from ..dist import feed, home as home_mod, selfupdate
+    try:
+        act = a.self_action
+        if act == "check":
+            res = selfupdate.check(channel=a.channel)
+            if res["update_available"]:
+                print(f"Yeni sürüm var: {res['current']} → {res['latest']} (`spectra self update`)")
+            else:
+                print(f"✔ Spectra güncel ({res['current']})")
+        elif act == "update":
+            res = selfupdate.update(force=a.force, channel=a.channel)
+            if res["updated"]:
+                print(f"✔ Spectra {res['previous']} → {res['version']} güncellendi")
+            else:
+                print(f"✔ Spectra zaten güncel ({res['current']})")
+    except (selfupdate.SelfUpdateError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
+        raise SystemExit(f"[self] {exc}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="spectra", description="Spectra: Python + native webview masaüstü framework'ü")
+    ap.add_argument("--version", action="version", version=__version__)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    s = sp.add_parser("new", help="şablondan yeni proje"); s.add_argument("name", nargs="?")
+    s.add_argument("-t", "--template", default=DEFAULT_TEMPLATE, help=f"şablon (varsayılan: {DEFAULT_TEMPLATE}; liste: --list)")
+    s.add_argument("--list", action="store_true", help="şablonları listele"); s.set_defaults(f=cmd_new)
+    s = sp.add_parser("dev", help="geliştirme sunucusu (hot-reload)"); s.add_argument("--path"); s.add_argument("--driver", help="headless|linux|win32|darwin")
+    s.add_argument("--inspect", nargs="?", const="1", default=None, metavar="PROFİL", help="Prism'i aç (minimal|balanced|performance|deep); izlemek için: spectra prism tail"); s.set_defaults(f=cmd_dev)
+    s = sp.add_parser("prism", help="Prism (DevKit): çalışan `spectra dev --inspect` oturumunu izle/yönet"); s.add_argument("--path"); s.set_defaults(f=cmd_prism)
+    ps = s.add_subparsers(dest="action", required=True)
+    t = ps.add_parser("tail", help="anomalileri canlı izle"); t.add_argument("--events", action="store_true", help="ham olayları da göster"); t.add_argument("--no-replay", action="store_true")
+    ps.add_parser("status", help="oturum/profil/kural özeti")
+    t = ps.add_parser("snapshot", help="son olayların JSON görüntüsü"); t.add_argument("--seconds", type=float)
+    t = ps.add_parser("export", help="oturumu .prism/sessions altına (veya yola) döker"); t.add_argument("path", nargs="?")
+    t = ps.add_parser("hooks", help="kategorileri/profili göster veya değiştir"); t.add_argument("--profile"); t.add_argument("--set", help="virgüllü kategori listesi (örn. ipc,vfs,error)"); t.add_argument("--persist", action="store_true")
+    t = ps.add_parser("rules", help="kuralları listele/eşik değiştir"); t.add_argument("code", nargs="?"); t.add_argument("--warn", type=float); t.add_argument("--error", type=float)
+    t.add_argument("--enable", action="store_true"); t.add_argument("--disable", action="store_true"); t.add_argument("--persist", action="store_true")
+    t = ps.add_parser("ui", help="Prism görsel teşhis panelini aç (native pencere veya --browser)")
+    t.add_argument("--browser", action="store_true", help="native pencere yerine varsayılan tarayıcıda aç")
+    t.add_argument("--port", type=int, default=0, help="yerel HTTP portu (varsayılan: rastgele)")
+    s = sp.add_parser("build", help="üretim paketi"); s.add_argument("--path"); s.add_argument("--blob-only", action="store_true", help="derleyiciyi çalıştırma, yalnızca VFS blob/stage üret")
+    s.add_argument("--no-frontend", action="store_true")
+    s.add_argument("--target", default="native", choices=["native", "linux", "windows", "macos"], help="yalnız bu makinenin platformu geçerli (çapraz derleme yok)")
+    s.add_argument("--archive", action="store_true", help="<ad>-<sürüm>-<platform>-<mimari>.tar.gz|zip üret")
+    s.add_argument("--skip-preflight", action="store_true", help="sistem bağımlılığı denetimini atla")
+    s.add_argument("--locked", action="store_true", help="spectra.lock uyuşmazsa derlemeyi durdur"); s.set_defaults(f=cmd_build)
+    s = sp.add_parser("schema", help="IDE için spectra.schema.json yaz (otomatik tamamlama)"); s.add_argument("--path"); s.set_defaults(f=cmd_schema)
+    s = sp.add_parser("docs", help="config başvuru belgesini şemadan üret"); s.add_argument("--out", default="docs/config.md"); s.set_defaults(f=cmd_docs)
+    s = sp.add_parser("ci", help="CI iş akışı üret (platform matrisi)"); s.add_argument("provider", choices=["github"])
+    s.add_argument("--path"); s.add_argument("--framework", default="spectra", help="pip belirteci (ör. git+https://…)")
+    s.add_argument("--python", default="3.12"); s.set_defaults(f=cmd_ci)
+    s = sp.add_parser("typegen", help="TS/Python tiplerini yeniden üret"); s.add_argument("--path"); s.set_defaults(f=cmd_typegen)
+    s = sp.add_parser("doctor", help="ortam denetimi"); s.set_defaults(f=cmd_doctor)
+    s = sp.add_parser("fetch-loader", help="(Windows) WebView2Loader.dll indir"); s.set_defaults(f=cmd_fetch_loader)
+    s = sp.add_parser("devkit", help="DevKit (Prism) kurulumu ve yönetimi"); s.set_defaults(f=cmd_devkit)
+    ds = s.add_subparsers(dest="dk_action", required=True)
+    t = ds.add_parser("install", help="uyumlu en yeni DevKit sürümünü kur")
+    t.add_argument("--version", help="belirli sürüm (ör. 0.1.0)")
+    t.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    t.add_argument("--from-file", help="yerel .whl dosyasından kur (yanında SHA256SUMS zorunlu)")
+    t.add_argument("--vsix", action="store_true", help="VS Code eklentisini de kur")
+    t = ds.add_parser("update", help="daha yeni uyumlu DevKit sürümüne güncelle")
+    t.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    t.add_argument("--vsix", action="store_true", help="VS Code eklentisini de kur")
+    ds.add_parser("remove", help="kurulu DevKit sürümlerini kaldır")
+    t = ds.add_parser("link", help="yerel DevKit kaynak dizinini bağla"); t.add_argument("target")
+    ds.add_parser("unlink", help="yerel DevKit bağını kaldır")
+    ds.add_parser("status", help="kurulu DevKit durumunu göster")
+    s = sp.add_parser("self", help="Spectra çekirdeğini denetle ve güncelle"); s.set_defaults(f=cmd_self)
+    ss = s.add_subparsers(dest="self_action", required=True)
+    t = ss.add_parser("check", help="yeni Spectra sürümünü denetle")
+    t.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    t = ss.add_parser("update", help="Spectra'yı en yeni sürüme güncelle")
+    t.add_argument("--force", action="store_true", help="kaynak kopyası korumasını/sürüm kontrolünü aş")
+    t.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    from .pkgcmds import register_subparsers as _reg_pkgcmds
+    _reg_pkgcmds(sp, _root)
+    a = ap.parse_args(argv); a.f(a)
+
+
+if __name__ == "__main__":
+    main()

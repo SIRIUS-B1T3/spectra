@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+dist/
+build/
+dist-app/
+__pycache__/
+backend/generated_resources.py
+frontend/src/generated_*
+.prism/session.json
+.prism/sessions/

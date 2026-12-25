@@ -1,0 +1,142 @@
+import json, os, stat, subprocess, sys, tarfile, tempfile, unittest, zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from spectra.cli import buildenv
+from spectra.cli.buildenv import auto_exclusions, backend_imports, check_build_path, check_target, github_workflow, install_hint, make_archive, preflight
+
+
+def which_without(*missing):
+    return lambda n: None if n in missing else f"/usr/bin/{n}"
+
+
+class PreflightTests(unittest.TestCase):
+    def test_missing_patchelf_reported_with_install_command(self):
+        errs, warns = preflight("nuitka", "standalone", host="linux", which=which_without("patchelf"), distro_ids=["ubuntu", "debian"])
+        self.assertEqual(len(errs), 1); self.assertIn("patchelf", errs[0]); self.assertIn("sudo apt install patchelf", errs[0]); self.assertEqual(warns, [])
+
+    def test_all_missing_listed_together_and_distro_specific(self):
+        errs, warns = preflight("nuitka", "onefile", host="linux", which=which_without("patchelf", "gcc", "cc", "clang", "ccache"), distro_ids=["fedora"])
+        self.assertEqual(len(errs), 2); self.assertTrue(all("dnf install" in e for e in errs)); self.assertIn("ccache", warns[0])
+
+    def test_ccache_only_warns(self):
+        errs, warns = preflight("nuitka", "standalone", host="linux", which=which_without("ccache"), distro_ids=["arch"])
+        self.assertEqual(errs, []); self.assertIn("pacman -S ccache", warns[0])
+
+    def test_windows_needs_nothing_and_pyinstaller_needs_objdump(self):
+        self.assertEqual(preflight("nuitka", "standalone", host="windows", which=which_without("patchelf", "gcc", "ccache")), ([], []))
+        errs, _ = preflight("pyinstaller", "standalone", host="linux", which=which_without("objdump"), distro_ids=["debian"])
+        self.assertIn("objdump", errs[0])
+
+    def test_non_ascii_path_rejected_for_nuitka_only(self):
+        self.assertIsNone(check_build_path(Path("/home/user/app")))
+        msg = check_build_path(Path("/home/kullanıcı/uygulama"))
+        self.assertIsNotNone(msg); self.assertIn("ASCII", msg)
+        errs, _ = preflight("nuitka", "standalone", host="windows", which=which_without(), root=Path("/home/kullanıcı/proje"))
+        self.assertEqual(len(errs), 1); self.assertIn("ASCII", errs[0])
+        # PyInstaller'da bu kontrol yok: C araç zinciri yok, Nuitka'ya özgü bir risk.
+        errs2, _ = preflight("pyinstaller", "standalone", host="linux", which=which_without(), root=Path("/home/kullanıcı/proje"))
+        self.assertEqual(errs2, [])
+        # root/out verilmezse (eski çağrı biçimi) kontrol sessizce atlanır — geriye dönük uyumlu.
+        self.assertEqual(preflight("nuitka", "standalone", host="windows", which=which_without()), ([], []))
+
+    def test_auto_exclusions_tkinter_only_where_unreachable(self):
+        self.assertEqual(auto_exclusions("win32", {"numpy"}), (["tkinter"], []))
+        self.assertEqual(auto_exclusions("darwin", set()), (["tkinter"], []))
+        self.assertEqual(auto_exclusions("linux", set()), ([], []))            # Linux'ta yedek gerçek işlev
+        ex, hints = auto_exclusions("win32", {"tkinter"})                       # uygulama kendisi kullanıyor → dokunma, ipucu ver
+        self.assertEqual(ex, []); self.assertEqual(len(hints), 1); self.assertIn("exclude_modules", hints[0])
+
+    def test_backend_imports_sees_function_level_and_try_imports(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "m.py").write_text("import os\ndef f():\n    try:\n        import tkinter as tk\n    except Exception: pass\nfrom PIL import Image\nfrom . import x\n")
+            self.assertEqual(backend_imports(Path(d)), {"os", "tkinter", "PIL"})
+
+    def test_hints(self):
+        self.assertEqual(install_hint(["x"], "macos"), "brew install x"); self.assertIn("zypper", install_hint(["x"], "linux", ["opensuse-tumbleweed", "suse"]))
+
+    def test_run_preflight_exits_before_any_work(self):
+        with mock.patch.object(buildenv, "preflight", lambda c, m, **kw: (["'patchelf' yok → sudo apt install patchelf"], ["w"])):
+            with self.assertRaises(SystemExit) as cm: buildenv.run_preflight("nuitka", "standalone", log=lambda *a: None)
+        self.assertIn("patchelf", str(cm.exception)); self.assertIn("--skip-preflight", str(cm.exception))
+
+
+class TargetTests(unittest.TestCase):
+    def test_cross_target_rejected_with_ci_pointer(self):
+        check_target("native"); check_target(buildenv.host_name())
+        other = "windows" if buildenv.host_name() != "windows" else "linux"
+        with self.assertRaises(SystemExit) as cm: check_target(other)
+        self.assertIn("spectra ci github", str(cm.exception))
+
+
+class OutputTests(unittest.TestCase):
+    def _ctx(self):
+        return mock.Mock(app_dir=None, log=lambda *a: None)
+
+    def test_nuitka_dist_folder_renamed_to_app_name(self):
+        from spectra.cli.compiler import _finalize_output
+        out = Path(tempfile.mkdtemp()); raw = out / "__fw_entry__.dist"; raw.mkdir(); (raw / "ASCIIStudio").write_text("bin"); (raw / "lib.so").write_text("x")
+        (out / "ASCIIStudio").mkdir(); (out / "ASCIIStudio/stale.txt").write_text("eski derleme")           # önceki derleme kalıntısı
+        ctx = self._ctx(); exe = _finalize_output(out, "ASCIIStudio", "nuitka", "standalone", ctx)
+        self.assertEqual(exe, out / "ASCIIStudio/ASCIIStudio"); self.assertFalse(raw.exists()); self.assertFalse((out / "ASCIIStudio/stale.txt").exists())
+        self.assertEqual(ctx.app_dir, out / "ASCIIStudio")
+
+    def test_onefile_and_pyinstaller_layouts(self):
+        from spectra.cli.compiler import _finalize_output
+        out = Path(tempfile.mkdtemp()); (out / "App").write_text("bin"); self.assertEqual(_finalize_output(out, "App", "nuitka", "onefile", self._ctx()), out / "App")
+        out2 = Path(tempfile.mkdtemp()); (out2 / "App").mkdir(); (out2 / "App/App").write_text("b"); self.assertEqual(_finalize_output(out2, "App", "pyinstaller", "standalone", self._ctx()), out2 / "App/App")
+
+    def test_tar_archive_keeps_exec_bit_and_folder_root(self):
+        d = Path(tempfile.mkdtemp()); app = d / "My"; (app / "lib").mkdir(parents=True); exe = app / "My"; exe.write_text("#!bin"); exe.chmod(0o755); (app / "lib/a.so").write_text("x")
+        with mock.patch.object(buildenv, "host_name", lambda: "linux"):
+            arc = make_archive(app, d, "My", "1.2.3")
+        self.assertRegex(arc.name, r"^My-1\.2\.3-linux-\w+\.tar\.gz$")
+        with tarfile.open(arc) as t:
+            self.assertEqual(sorted(t.getnames()), ["My/My", "My/lib", "My/lib/a.so"]); self.assertTrue(t.getmember("My/My").mode & stat.S_IXUSR)
+
+    def test_windows_zip(self):
+        d = Path(tempfile.mkdtemp()); app = d / "My"; app.mkdir(); (app / "My.exe").write_text("x")
+        with mock.patch.object(buildenv, "host_name", lambda: "windows"):
+            arc = make_archive(app, d, "My", "0.1.0")
+        self.assertTrue(arc.name.endswith(".zip")); self.assertEqual(zipfile.ZipFile(arc).namelist(), ["My/My.exe"])
+
+
+class CiTests(unittest.TestCase):
+    def test_workflow_is_valid_yaml_with_platform_matrix(self):
+        try: import yaml
+        except ImportError: self.skipTest("pyyaml yok")
+        wf = yaml.safe_load(github_workflow("git+https://x/y.git", "3.12", "dist-app"))
+        job = wf["jobs"]["build"]
+        self.assertEqual(job["strategy"]["matrix"]["os"], ["ubuntu-22.04", "windows-latest", "macos-latest"])
+        self.assertEqual(job["runs-on"], "${{ matrix.os }}")
+        runs = [s.get("run", "") for s in job["steps"]]
+        self.assertTrue(any("patchelf" in r for r in runs)); self.assertIn("spectra build --archive", runs); self.assertIn('pip install "git+https://x/y.git"', runs)
+
+    def test_cli_ci_and_target_errors(self):
+        tmp = Path(tempfile.mkdtemp()); (tmp / "spectra.config.json").write_text(json.dumps({"build": {"output": "out-x"}}))
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        r = subprocess.run([sys.executable, "-m", "spectra.cli", "ci", "github", "--path", str(tmp)], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("out-x/*.zip", (tmp / ".github/workflows/build.yml").read_text())
+        other = "windows" if buildenv.host_name() != "windows" else "linux"
+        r = subprocess.run([sys.executable, "-m", "spectra.cli", "build", "--target", other, "--path", str(tmp)], env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0); self.assertIn("çapraz derleme desteklemez", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+
+
+class ExcludeAndConfigTests(unittest.TestCase):
+    def test_unknown_key_reported_with_suggestion(self):
+        from spectra.core.config import Config
+        c = Config({"build": {"nuitka_flgs": ["x"], "extra_args": []}, "app": {"anything": 1}})
+        self.assertEqual(c.unknown_keys(), [("build.nuitka_flgs", "build.nuitka_flags")])
+
+    def test_nuitka_flags_key_is_accepted_and_nofollow_flags_are_collected(self):
+        from spectra.cli.compiler import BuildContext, _excluded
+        from spectra.core.config import Config
+        c = Config({"build": {"nuitka_flags": ["--nofollow-import-to=yt_dlp"], "exclude_modules": ["foo"]}})
+        ctx = BuildContext(Path("."), c, Path(".")); ctx.exclude_modules.append("bar")
+        self.assertEqual(c.unknown_keys(), []); self.assertEqual(_excluded(c, ctx), ["foo", "bar", "yt_dlp"])

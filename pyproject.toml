@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spectra"
+version = "0.5.0"
+license = "GPL-3.0-only"
+description = "Spectra: Native-webview desktop framework: Python backend, JS/TS frontend, no bundled Chromium."
+requires-python = ">=3.10"
+dependencies = []            # çekirdek: SIFIR üçüncü parti bağımlılık (ctypes + stdlib)
+
+[project.optional-dependencies]
+pydantic = ["pydantic>=2"]   # varsa router Pydantic modellerini de doğrular
+build = ["nuitka>=4.0"]      # `spectra build` için (venv'e otomatik kurulur)
+
+[project.scripts]
+spectra = "spectra.cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["spectra*"]
+
+[tool.setuptools.package-data]
+spectra = ["bridge/*.js", "templates/**/*", "templates/_base/.gitignore"]

@@ -1,0 +1,1 @@
+{ "id": "hello-plugin", "name": "Hello Plugin", "version": "1.0.0", "main": "main.py", "ui": "index.js", "slots": ["sidebar"], "permissions": [] }

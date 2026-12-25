@@ -1,0 +1,8 @@
+[project]
+name = "__APP_SLUG__"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+  # Backend'inizin ihtiyaç duyduğu paketler; `spectra dev` bunları .venv'e otomatik kurar.
+  # "pandas", "sqlalchemy",
+]

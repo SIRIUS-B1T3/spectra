@@ -1,0 +1,5 @@
+{
+  "title": "React (boş)",
+  "description": "Boş React (JavaScript/JSX) + Vite iskeleti. Node gerekir.",
+  "needs_node": true
+}

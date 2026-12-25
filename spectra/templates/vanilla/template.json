@@ -1,0 +1,5 @@
+{
+  "title": "Vanilla (boş)",
+  "description": "Boş, temiz saf HTML/CSS/JS iskeleti. Build aracı ve Node gerekmez.",
+  "needs_node": false
+}

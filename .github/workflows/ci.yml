@@ -1,0 +1,46 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request: {}
+
+jobs:
+  tests-linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python-version }}" }
+      - run: pip install -e . pytest
+      - run: python tools/check_version.py
+      - run: >
+          python -m pytest tests -q
+          --deselect tests/test_core.py::LinuxDevOriginE2E
+          --deselect tests/test_core.py::LinuxDriverE2E
+          --deselect tests/test_resources.py::RangeThroughRealWebKit
+
+  gtk-e2e:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libwebkit2gtk-4.1-0
+      - run: pip install -e . pytest
+      - run: xvfb-run -a python -m pytest tests/test_core.py::LinuxDevOriginE2E tests/test_core.py::LinuxDriverE2E tests/test_resources.py::RangeThroughRealWebKit -q
+
+  tests-win-mac:
+    continue-on-error: true
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e . pytest
+      - run: python -m pytest tests/test_semver.py tests/test_tools.py tests/test_feed.py tests/test_dist.py tests/test_registry.py tests/test_schema.py -q

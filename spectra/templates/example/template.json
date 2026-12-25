@@ -1,0 +1,5 @@
+{
+  "title": "Örnek (tam özellikli)",
+  "description": "Tray, eklenti, SQLite, bildirim, kaynak (res://) ve derleme kancası örnekleri. İncelemek/öğrenmek için; temiz başlangıç için hello/vanilla/react/vue kullanın.",
+  "needs_node": true
+}

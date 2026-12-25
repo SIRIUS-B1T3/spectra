@@ -1,0 +1,5 @@
+{
+  "title": "Hello",
+  "description": "Tek bir backend komutu çağıran en küçük çalışan uygulama (saf HTML/CSS/JS, Node gerekmez).",
+  "needs_node": false
+}

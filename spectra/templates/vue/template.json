@@ -1,0 +1,5 @@
+{
+  "title": "Vue (boş)",
+  "description": "Boş Vue 3 (JavaScript) + Vite iskeleti. Node gerekir.",
+  "needs_node": true
+}

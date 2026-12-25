@@ -1,0 +1,5 @@
+{
+  "app": { "id": "com.example.hello", "name": "Hello", "version": "0.1.0" },
+  "window": { "title": "Hello Spectra", "width": 640, "height": 420 },
+  "frontend": { "types_out": null, "resources_ts_out": null }
+}
