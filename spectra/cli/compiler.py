@@ -280,15 +280,20 @@ def append_blob(exe: Path, blob: bytes) -> None:
 # GTK3/WebKit2GTK ile sembol çakışmasına yol açar (ör. FcConfigSetDefaultSubstitute, BrotliDecoderAttachDictionary).
 # Yalnız standart (mangled olmayan) `lib<ad>.so(.N)*` dosyaları ayıklanır; Pillow/NumPy gibi wheel içi
 # `libfoo-<hash>.so` dosyalarına dokunulmaz.
+# Pillow/NumPy gibi auditwheel paketlerinin kendi ad-karma (.so) dosyaları (ör. libxcb-9065bb12.so.1.1.0)
+# ASLA silinmemelidir.
+_AUDITWHEEL_MANGLED_RE = re.compile(r"-[0-9a-f]{8}\.so(?:\.\d+)*$")
+
 _LINUX_HOST_LIB_RE = re.compile(
     r"^lib("
-    r"fontconfig|freetype|harfbuzz(?:-[a-z0-9]+)?|png16|expat|uuid|fribidi|graphite2|"
-    r"cairo(?:-[a-z0-9]+)?|pango(?:[a-z0-9-]+)?|pixman-1|gdk_pixbuf-2\.0|"
+    r"fontconfig|freetype|harfbuzz(?:-(?:subset|icu|gobject|cairo))?|png16|expat|uuid|fribidi|graphite2|"
+    r"cairo(?:-gobject|-script-interpreter)?|pango(?:ft2|cairo|xft)?-1\.0|pixman-1|gdk_pixbuf-2\.0|"
     r"brotlidec|brotlicommon|brotlienc|z|zstd|lzma|ffi|sqlite3|stdc\+\+|gcc_s|"
     r"glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gthread-2\.0|"
-    r"gtk-3|gdk-3|atk-[0-9.]+|atk-bridge-2\.0|"
-    r"X11(?:-xcb)?|xcb(?:-[a-z0-9]+)?|Xext|Xrender|Xau|Xdmcp|Xft|Xss|Xfixes|Xrandr|Xcursor|Xi|Xdamage|Xcomposite|Xinerama|"
-    r"wayland-(?:client|cursor|egl|server)|xkbcommon(?:-[a-z0-9]+)?|drm|GL(?:X|dispatch)?|EGL|gbm"
+    r"gtk-3|gdk-3|atk-1\.0|atk-bridge-2\.0|"
+    r"X11(?:-xcb)?|xcb(?:-(?:render|shm|glx|dri2|dri3|present|sync|xfixes|randr|shape|keysyms|icccm|image|util|xkb))?|"
+    r"Xext|Xrender|Xau|Xdmcp|Xft|Xss|Xfixes|Xrandr|Xcursor|Xi|Xdamage|Xcomposite|Xinerama|"
+    r"wayland-(?:client|cursor|egl|server)|xkbcommon(?:-x11)?|drm|GL(?:X|dispatch)?|EGL|gbm"
     r")\.so(?:\.\d+)*$"
 )
 
@@ -300,6 +305,8 @@ def _prune_linux_host_libs(app_dir: Path, ctx: "BuildContext | None" = None) -> 
         return removed
     for p in sorted(app_dir.rglob("*.so*")):
         if not (p.is_file() or p.is_symlink()):
+            continue
+        if _AUDITWHEEL_MANGLED_RE.search(p.name):
             continue
         if _LINUX_HOST_LIB_RE.match(p.name):
             try:

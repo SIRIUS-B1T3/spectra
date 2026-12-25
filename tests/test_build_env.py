@@ -150,7 +150,8 @@ class LinuxCompatTests(unittest.TestCase):
             ]
             keep = [
                 "libpython3.12.so.1.0", "libssl.so.3", "libcrypto.so.3",
-                "PIL/libfreetype-abc12345.so", "numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so",
+                "PIL/libfreetype-abc12345.so", "PIL/libxcb-9065bb12.so.1.1.0",
+                "numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so",
             ]
             for rel in conflict + keep:
                 (app / rel).write_bytes(b"elf")
