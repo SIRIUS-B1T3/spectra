@@ -201,7 +201,11 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copy2(src_bin, dst_bin)
 
         # -I ile izole sürüm raporu (yerel dizindeki spectra/ gölgeleyemesin)
-        ver = subprocess.check_output([str(vpy), "-I", "-m", "spectra.cli", "--version"], text=True).strip()
+        ver = subprocess.check_output(
+            [str(vpy), "-I", "-m", "spectra.cli", "--version"],
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).strip()
         is_tr = (os.environ.get("SPECTRA_LANG") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower().startswith("tr")
         if sys.platform == "win32" and not os.environ.get("SPECTRA_LANG"):
             try:

@@ -63,7 +63,9 @@ def child_env(root: Path, extra: dict | None = None) -> dict:
 def kill_tree(p: subprocess.Popen) -> None:
     if p.poll() is not None: return
     try:
-        if sys.platform == "win32": subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             import os, signal
             os.killpg(os.getpgid(p.pid), signal.SIGTERM)

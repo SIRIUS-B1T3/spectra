@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.5.3"   # Linux WebKit2GTK _on_scheme GBytes/GObject C bellek sızıntısı düzeltmesi
+__version__ = "0.5.4"   # Windows subprocess CREATE_NO_WINDOW ve UTF-8 kodlama düzeltmeleri
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402

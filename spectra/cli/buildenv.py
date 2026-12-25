@@ -170,7 +170,11 @@ def scan_heavy_imports(backend: Path, venv_python: Path, threshold_mb: float = 2
     names = backend_imports(backend)
     names -= set(getattr(sys, "stdlib_module_names", ())) | {"backend", "spectra", "generated_resources"}
     try:
-        sp = Path(subprocess.run([str(venv_python), "-c", "import sysconfig;print(sysconfig.get_paths()['purelib'])"], capture_output=True, text=True).stdout.strip())
+        sp = Path(subprocess.run(
+            [str(venv_python), "-c", "import sysconfig;print(sysconfig.get_paths()['purelib'])"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout.strip())
     except OSError:
         return []
     out = []

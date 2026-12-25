@@ -184,7 +184,8 @@ def write_hidden_shim(stage: Path, names: list[str], ctx: "BuildContext") -> lis
 def stdlib_imports(py: Path, pkg_dir: Path) -> list[str]:
     """Harici paketin kullandığı STANDART KÜTÜPHANE modülleri. Paket derleyici analizinden çıkarıldığı için bunları derleyici kendiliğinden
     göremez ve pakete katmaz (ör. yt-dlp → optparse, http.cookiejar…): çalışma anında ModuleNotFoundError olurdu."""
-    r = subprocess.run([str(py), "-c", _STDLIB_SCAN, str(pkg_dir)], capture_output=True, text=True)
+    r = subprocess.run([str(py), "-c", _STDLIB_SCAN, str(pkg_dir)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try: return json.loads(r.stdout)
     except ValueError: return []
 
@@ -349,7 +350,8 @@ def _sign_binary(cfg: Config, root: Path, exe: Path, ctx: "BuildContext") -> Non
         cmd = [signtool, "sign", "/f", str(root / pfx), "/tr", cfg.get("build.signing.windows.timestamp_url"), "/td", "sha256", "/fd", "sha256"]
         if pw: cmd += ["/p", pw]
         cmd.append(str(exe))
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ctx.log(f"imzalama (signtool): {'✔' if r.returncode == 0 else '⚠ başarısız — ' + r.stdout[-400:] + r.stderr[-400:]}")
     elif sys.platform == "darwin":
         identity = cfg.get("build.signing.macos.identity")
@@ -359,7 +361,8 @@ def _sign_binary(cfg: Config, root: Path, exe: Path, ctx: "BuildContext") -> Non
         ent = cfg.get("build.signing.macos.entitlements")
         if ent: cmd += ["--entitlements", str(root / ent)]
         cmd.append(str(exe))
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ctx.log(f"imzalama (codesign): {'✔' if r.returncode == 0 else '⚠ başarısız — ' + r.stdout[-400:] + r.stderr[-400:]}")
     # Linux: işletim sistemi düzeyinde ikili imzalama kavramı yok; gerekiyorsa (ör. GPG) after_build(ctx) kancasından yapın.
 
