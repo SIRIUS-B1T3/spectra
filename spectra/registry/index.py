@@ -24,6 +24,20 @@ def _index_url(base: str) -> str:
     return b.rstrip("/") + "/index.json"
 
 
+def _gh_pages_release_fallback(url: str) -> Optional[str]:
+    """`https://<owner>.github.io/<repo>/index.json` 404 verirse GitHub Releases `latest/download/index.json` yedeğini döner."""
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not host.endswith(".github.io"):
+        return None
+    owner_part = host[: -len(".github.io")]
+    parts = [p for p in parsed.path.split("/") if p]
+    if not owner_part or len(parts) < 2 or parts[-1] != "index.json":
+        return None
+    repo = parts[0]
+    return f"https://github.com/{owner_part}/{repo}/releases/latest/download/index.json"
+
+
 def _resolve_asset_url(base_index_url: str, raw_url: str) -> str:
     if urllib.parse.urlparse(raw_url).scheme:
         return raw_url
@@ -66,25 +80,32 @@ class MultiIndex:
     def _fetch_one(self, base_url: str) -> tuple[str, dict[str, Any]]:
         url = _index_url(base_url)
         cfile = self._cache_file(url)
-        try:
-            data = feed.get_json(url)
-            validated = _validate_index(data, url)
+        candidates = [url]
+        fb = _gh_pages_release_fallback(url)
+        if fb:
+            candidates.append(fb)
+        last_exc: Optional[Exception] = None
+        for cand in candidates:
             try:
-                cfile.parent.mkdir(parents=True, exist_ok=True)
-                cfile.write_text(json.dumps(validated, ensure_ascii=False), encoding="utf-8")
-            except OSError:
-                pass
-            return url, validated
-        except RegistryError:
-            raise
-        except Exception as exc:
-            if cfile.is_file():
+                data = feed.get_json(cand)
+                validated = _validate_index(data, cand)
                 try:
-                    cached = json.loads(cfile.read_text(encoding="utf-8"))
-                    return url, _validate_index(cached, url)
-                except Exception:
+                    cfile.parent.mkdir(parents=True, exist_ok=True)
+                    cfile.write_text(json.dumps(validated, ensure_ascii=False), encoding="utf-8")
+                except OSError:
                     pass
-            raise RegistryError(f"depo indeksi alınamadı ({url}): {exc}") from exc
+                return cand, validated
+            except RegistryError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+        if cfile.is_file():
+            try:
+                cached = json.loads(cfile.read_text(encoding="utf-8"))
+                return url, _validate_index(cached, url)
+            except Exception:
+                pass
+        raise RegistryError(f"depo indeksi alınamadı ({url}): {last_exc}") from last_exc
 
     def load(self) -> "MultiIndex":
         if self._loaded:

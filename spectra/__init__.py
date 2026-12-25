@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.5.4"   # Windows subprocess CREATE_NO_WINDOW ve UTF-8 kodlama düzeltmeleri
+__version__ = "0.5.5"   # Modül deposu GitHub Releases yedeği + modules --json desteği
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402

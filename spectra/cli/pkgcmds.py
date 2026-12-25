@@ -47,9 +47,13 @@ def cmd_restore(a, root: Path) -> None:
 def cmd_modules(a, root: Path) -> None:
     try:
         act = a.mod_action
+        as_json = bool(getattr(a, "json", False))
         if act == "list":
             lock = load_lock(root) or {"modules": {}}
             mods = lock.get("modules") or {}
+            if as_json:
+                print(json.dumps([{"id": mid, **info} for mid, info in sorted(mods.items())], ensure_ascii=False))
+                return
             if not mods:
                 print("Kilitli modül yok.")
                 return
@@ -57,6 +61,9 @@ def cmd_modules(a, root: Path) -> None:
                 print(f"  {mid:<16} {info.get('version', '?'):<10} {info.get('source', '')}")
         elif act == "outdated":
             rows = outdated(root)
+            if as_json:
+                print(json.dumps(rows, ensure_ascii=False))
+                return
             if not rows:
                 print("✔ Tüm modüller güncel")
                 return
@@ -64,6 +71,9 @@ def cmd_modules(a, root: Path) -> None:
                 print(f"  {r['id']:<16} {r['current']} → {r['latest']}")
         elif act == "search":
             rows = search(a.query or "")
+            if as_json:
+                print(json.dumps(rows, ensure_ascii=False))
+                return
             if not rows:
                 print("Eşleşen modül bulunamadı.")
                 return
@@ -120,9 +130,9 @@ def register_subparsers(sp, root_fn) -> None:
     s = sp.add_parser("modules", help="proje modüllerini listele/denetle/ara")
     s.add_argument("--path"); s.set_defaults(f=lambda a: cmd_modules(a, root_fn(a.path)))
     ms = s.add_subparsers(dest="mod_action", required=True)
-    t = ms.add_parser("list", help="kilitli modülleri listele"); t.add_argument("--path")
-    t = ms.add_parser("outdated", help="yeni sürümü olan modülleri göster"); t.add_argument("--path")
-    t = ms.add_parser("search", help="modül deposunda ara"); t.add_argument("query", nargs="?"); t.add_argument("--path")
+    t = ms.add_parser("list", help="kilitli modülleri listele"); t.add_argument("--path"); t.add_argument("--json", action="store_true")
+    t = ms.add_parser("outdated", help="yeni sürümü olan modülleri göster"); t.add_argument("--path"); t.add_argument("--json", action="store_true")
+    t = ms.add_parser("search", help="modül deposunda ara"); t.add_argument("query", nargs="?"); t.add_argument("--path"); t.add_argument("--json", action="store_true")
     t = ms.add_parser("verify", help="önbellekteki modüllerin SHA-256 özetini doğrula"); t.add_argument("--path")
 
     s = sp.add_parser("registry", help="modül deposu doğrulama ve indeks üretimi")
