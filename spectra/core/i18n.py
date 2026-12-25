@@ -168,4 +168,89 @@ def cli_error(msg: str, hint: Optional[str] = None) -> str:
     return out
 
 
-__all__ = ["detect_lang", "t", "suggest", "cli_error"]
+_HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
+    "tr": [
+        ("Proje", [
+            ("new", "Şablondan yeni proje oluştur"),
+            ("dev", "Geliştirme sunucusunu başlat (hot-reload)"),
+            ("build", "Üretim paketi derle (Nuitka / PyInstaller)"),
+            ("doctor", "Ortam ve bağımlılık denetimi"),
+        ]),
+        ("Modüller", [
+            ("add", "Projeye modül ekle (spectra.json + spectra.lock)"),
+            ("remove", "Projeden modül kaldır"),
+            ("restore", "Kilitli modülleri önbelleğe getir"),
+            ("modules", "Modül ara, listele, güncelleme denetle, doğrula"),
+        ]),
+        ("Geliştirici Araçları", [
+            ("prism", "Çalışan oturumu canlı izle (ui, tail, status, rules)"),
+            ("devkit", "DevKit (Prism + VS Code eklentisi) kur/güncelle/yönet"),
+            ("typegen", "TS/Python tip tanımlarını yenile"),
+            ("ci", "GitHub Actions derleme iş akışı üret"),
+        ]),
+        ("Sistem & Bakım", [
+            ("self", "Spectra çekirdeğini denetle veya güncelle"),
+            ("schema", "IDE için spectra.schema.json üret"),
+            ("docs", "Yapılandırma belgesini üret"),
+            ("fetch-loader", "(Windows) WebView2Loader.dll indir"),
+            ("registry", "Modül deposu doğrula ve indeks üret"),
+        ]),
+    ],
+    "en": [
+        ("Project", [
+            ("new", "Create a new project from a template"),
+            ("dev", "Start development server (hot-reload)"),
+            ("build", "Build production bundle (Nuitka / PyInstaller)"),
+            ("doctor", "Check environment and prerequisites"),
+        ]),
+        ("Modules", [
+            ("add", "Add a module to the project (spectra.json + spectra.lock)"),
+            ("remove", "Remove a module from the project"),
+            ("restore", "Restore locked modules into cache"),
+            ("modules", "Search, list, check outdated, or verify modules"),
+        ]),
+        ("Developer Tools", [
+            ("prism", "Inspect a running session (ui, tail, status, rules)"),
+            ("devkit", "Install, update, or manage DevKit (Prism + VS Code)"),
+            ("typegen", "Regenerate TS/Python type definitions"),
+            ("ci", "Generate GitHub Actions build workflow"),
+        ]),
+        ("System & Maintenance", [
+            ("self", "Check or update Spectra core"),
+            ("schema", "Write spectra.schema.json for IDE completion"),
+            ("docs", "Generate configuration reference docs"),
+            ("fetch-loader", "(Windows) Download WebView2Loader.dll"),
+            ("registry", "Validate and build a module registry index"),
+        ]),
+    ],
+}
+
+
+def format_main_help(version: str) -> str:
+    lang = detect_lang()
+    is_tr = lang == "tr"
+    desc = t("cli_desc").removeprefix("Spectra: ")
+    lines = [
+        f"Spectra {version} — {desc}",
+        "",
+        "Kullanım:" if is_tr else "Usage:",
+        "  spectra <komut> [seçenekler]" if is_tr else "  spectra <command> [options]",
+    ]
+    for title, items in _HELP_SECTIONS["tr" if is_tr else "en"]:
+        lines.append("")
+        lines.append(f"{title}:")
+        for cmd, desc in items:
+            lines.append(f"  {cmd:<14}{desc}")
+    lines += [
+        "",
+        "Seçenekler:" if is_tr else "Options:",
+        f"  {'-h, --help':<14}{'Yardım göster' if is_tr else 'Show help'}",
+        f"  {'--version':<14}{'Sürüm bilgisini göster' if is_tr else 'Show version'}",
+        "",
+        "Ayrıntı için: spectra <komut> --help" if is_tr else "Run 'spectra <command> --help' for command details.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+__all__ = ["detect_lang", "t", "suggest", "cli_error", "format_main_help"]

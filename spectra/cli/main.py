@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import __version__
 from ..core.config import CONFIG_FILENAME, find_config_file
-from ..core.i18n import cli_error, suggest, t as _t
+from ..core.i18n import cli_error, format_main_help, suggest, t as _t
 
 
 def _root(arg: str | None) -> Path:
@@ -225,6 +225,15 @@ def cmd_self(a):
 
 
 class _SpectraParser(argparse.ArgumentParser):
+    def __init__(self, *args, is_root: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._is_root = is_root
+
+    def format_help(self) -> str:
+        if self._is_root:
+            return format_main_help(__version__)
+        return super().format_help()
+
     def error(self, message: str) -> None:
         import re
         hint = None
@@ -244,9 +253,9 @@ def main(argv=None):
                 _stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-    ap = _SpectraParser(prog="spectra", description=_t("cli_desc"))
+    ap = _SpectraParser(prog="spectra", description=_t("cli_desc"), is_root=True)
     ap.add_argument("--version", action="version", version=__version__)
-    sp = ap.add_subparsers(dest="cmd", required=True)
+    sp = ap.add_subparsers(dest="cmd", metavar="<command>")
     s = sp.add_parser("new", help="şablondan yeni proje"); s.add_argument("name", nargs="?")
     s.add_argument("-t", "--template", default=DEFAULT_TEMPLATE, help=f"şablon (varsayılan: {DEFAULT_TEMPLATE}; liste: --list)")
     s.add_argument("--list", action="store_true", help="şablonları listele"); s.set_defaults(f=cmd_new)
@@ -302,7 +311,11 @@ def main(argv=None):
     t.add_argument("--channel", default="stable", choices=["stable", "beta"])
     from .pkgcmds import register_subparsers as _reg_pkgcmds
     _reg_pkgcmds(sp, _root)
-    a = ap.parse_args(argv); a.f(a)
+    a = ap.parse_args(argv)
+    if not a.cmd:
+        ap.print_help()
+        return
+    a.f(a)
 
 
 if __name__ == "__main__":

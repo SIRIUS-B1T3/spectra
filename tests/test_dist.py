@@ -473,6 +473,25 @@ class DistInstallerTests(unittest.TestCase):
             self.assertEqual(cm.exception.code, 2)
             self.assertIn("did you mean 'spectra self update'?", err.getvalue())
 
+    def test_22_cli_grouped_help_in_tr_and_en(self):
+        with mock.patch.dict(os.environ, {"SPECTRA_LANG": "tr"}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli_main.main([])
+            txt = out.getvalue()
+            self.assertIn("Proje:", txt)
+            self.assertIn("Modüller:", txt)
+            self.assertIn("Geliştirici Araçları:", txt)
+            self.assertNotIn("{new,dev,prism", txt)
+        with mock.patch.dict(os.environ, {"SPECTRA_LANG": "en"}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli_main.main([])
+            txt = out.getvalue()
+            self.assertIn("Project:", txt)
+            self.assertIn("Modules:", txt)
+            self.assertIn("Developer Tools:", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

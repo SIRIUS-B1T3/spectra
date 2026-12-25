@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.5.7"   # Linux standalone auditwheel mangled .so koruma düzeltmesi (libxcb-9065bb12 vb.)
+__version__ = "0.5.8"   # Gruplanmış TR/EN CLI yardım menüsü ve sadeleştirilmiş argüman akışı
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402
