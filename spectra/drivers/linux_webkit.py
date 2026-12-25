@@ -95,6 +95,7 @@ class LinuxWebKitDriver(Driver):
         self.g_idle_add = _fn(self.glib, "g_idle_add", c_uint, P, P)
         self.g_free = _fn(self.glib, "g_free", None, P)
         self.g_bytes_new = _fn(self.glib, "g_bytes_new", P, c_char_p, c_size_t)
+        self.g_bytes_unref = _fn(self.glib, "g_bytes_unref", None, P)
         self.g_mis_from_bytes = _fn(self.gio, "g_memory_input_stream_new_from_bytes", P, P)
         self.g_object_unref = _fn(g, "g_object_unref", None, P)
         self.gtk_init_check = _fn(k, "gtk_init_check", c_int, P, P)
@@ -467,19 +468,30 @@ class LinuxWebKitDriver(Driver):
                 r = Response(404, {"Content-Type": "text/plain"}, b"not found")
             body = r.body
             gb = self.g_bytes_new(body, len(body))
-            stream = self.g_mis_from_bytes(gb)
-            ctype = r.headers.get("Content-Type", "application/octet-stream").encode()
-            if self.wk_resp_new and self.soup_hdr_new and self.wk_req_finish_resp:
-                resp = self.wk_resp_new(stream, len(body))
-                self.wk_resp_status(resp, r.status, b"OK")
-                self.wk_resp_ctype(resp, ctype)
-                sh = self.soup_hdr_new(1)
-                # set_http_headers() mevcut başlıkları DEĞİŞTİRİR: Content-Type dahil hepsi burada verilmeli
-                for k, v in r.headers.items(): self.soup_hdr_append(sh, k.encode(), str(v).encode())
-                self.wk_resp_headers(resp, sh)
-                self.wk_req_finish_resp(req, resp)
-            else:
-                self.wk_req_finish(req, stream, len(body), ctype)
+            stream = None
+            resp = None
+            try:
+                stream = self.g_mis_from_bytes(gb)
+                self.g_bytes_unref(gb)
+                gb = None
+                ctype = r.headers.get("Content-Type", "application/octet-stream").encode()
+                if self.wk_resp_new and self.soup_hdr_new and self.wk_req_finish_resp:
+                    resp = self.wk_resp_new(stream, len(body))
+                    self.g_object_unref(stream)
+                    stream = None
+                    self.wk_resp_status(resp, r.status, b"OK")
+                    self.wk_resp_ctype(resp, ctype)
+                    sh = self.soup_hdr_new(1)
+                    # set_http_headers() mevcut başlıkları DEĞİŞTİRİR ve sh'nin sahipliğini devralır (transfer full)
+                    for k, v in r.headers.items(): self.soup_hdr_append(sh, k.encode(), str(v).encode())
+                    self.wk_resp_headers(resp, sh)
+                    self.wk_req_finish_resp(req, resp)
+                else:
+                    self.wk_req_finish(req, stream, len(body), ctype)
+            finally:
+                if resp is not None: self.g_object_unref(resp)
+                if stream is not None: self.g_object_unref(stream)
+                if gb is not None: self.g_bytes_unref(gb)
         except Exception:
             import traceback; traceback.print_exc()
 

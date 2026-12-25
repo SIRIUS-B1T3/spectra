@@ -170,6 +170,49 @@ class LinuxCompatTests(unittest.TestCase):
         self.assertIn("dlopen ayrıntısı", str(cm.exception))
         self.assertIn("FcConfigSetDefaultSubstitute", str(cm.exception))
 
+    def test_linux_webkit_on_scheme_unrefs_gbytes_stream_and_response(self):
+        from spectra.drivers.linux_webkit import LinuxWebKitDriver
+        from spectra.core.vfs import Response
+
+        drv = LinuxWebKitDriver.__new__(LinuxWebKitDriver)
+        calls: list[tuple[str, object]] = []
+        drv.wk_req_uri = lambda _req: b"res://preview/frame_001.jpg"
+        drv.wk_req_method = lambda _req: b"GET"
+        drv.wk_req_headers = None
+        drv.soup_hdr_get = None
+        drv.handler = mock.Mock(on_resource=lambda u, m, h: Response(200, {"Content-Type": "image/jpeg"}, b"\xff\xd8\xff\xd9"))
+        drv.g_bytes_new = lambda b, n: "GBYTES"
+        drv.g_bytes_unref = lambda p: calls.append(("g_bytes_unref", p))
+        drv.g_mis_from_bytes = lambda gb: "STREAM"
+        drv.g_object_unref = lambda p: calls.append(("g_object_unref", p))
+        drv.wk_resp_new = lambda s, n: "RESP"
+        drv.wk_resp_status = lambda r, st, reason: None
+        drv.wk_resp_ctype = lambda r, ct: None
+        drv.soup_hdr_new = lambda kind: "SH"
+        drv.soup_hdr_append = lambda sh, k, v: None
+        drv.wk_resp_headers = lambda r, sh: None
+        drv.wk_req_finish_resp = lambda req, r: calls.append(("finish_resp", r))
+        drv.wk_req_finish = lambda req, s, n, ct: calls.append(("finish", s))
+
+        # 1. Tam yanıt yolu (WebKitURISchemeResponse)
+        drv._on_scheme("REQ", None)
+        self.assertEqual(calls, [
+            ("g_bytes_unref", "GBYTES"),
+            ("g_object_unref", "STREAM"),
+            ("finish_resp", "RESP"),
+            ("g_object_unref", "RESP"),
+        ])
+
+        # 2. Yedek yol (wk_resp_new yok)
+        calls.clear()
+        drv.wk_resp_new = None
+        drv._on_scheme("REQ", None)
+        self.assertEqual(calls, [
+            ("g_bytes_unref", "GBYTES"),
+            ("finish", "STREAM"),
+            ("g_object_unref", "STREAM"),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
