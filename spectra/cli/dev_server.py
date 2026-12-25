@@ -27,8 +27,10 @@ def wait_port(port: int, timeout: float = 40) -> bool:
 
 
 def sdk_dir() -> Path | None:
-    p = em.SPECTRA_PARENT / "js_sdk"
-    return p if (p / "package.json").exists() else None
+    for p in (Path(__file__).resolve().parents[1] / "js_sdk", em.SPECTRA_PARENT / "js_sdk"):
+        if (p / "package.json").exists():
+            return p
+    return None
 
 
 def ensure_frontend_deps(fe: Path, cfg: Config, log=print) -> None:
@@ -36,13 +38,15 @@ def ensure_frontend_deps(fe: Path, cfg: Config, log=print) -> None:
     pj = fe / "package.json"
     if not pj.exists(): return
     txt, changed = pj.read_text(encoding="utf-8"), False
-    if "__FW_JS_SDK__" in txt:
+    if "__FW_JS_SDK__" in txt or '"file:../../js_sdk"' in txt:
         sdk = sdk_dir()
         if not sdk:
-            raise SystemExit("[dev] @spectra/api bulunamadı: spectra kaynağında js_sdk/ yok. "
-                             "frontend/package.json içindeki __FW_JS_SDK__ yolunu elle verin.")
-        pj.write_text(txt.replace("__FW_JS_SDK__", sdk.as_posix()), encoding="utf-8"); txt, changed = pj.read_text(encoding="utf-8"), True
-        log(f"[dev] @spectra/api → file:{sdk.as_posix()}")
+            raise SystemExit("[dev] @spectra/api bulunamadı: spectra paketinde js_sdk/ yok. "
+                             "frontend/package.json içindeki @spectra/api yolunu elle verin.")
+        new_txt = txt.replace("__FW_JS_SDK__", sdk.as_posix()).replace('"file:../../js_sdk"', f'"file:{sdk.as_posix()}"')
+        if new_txt != txt:
+            pj.write_text(new_txt, encoding="utf-8"); txt, changed = new_txt, True
+            log(f"[dev] @spectra/api → file:{sdk.as_posix()}")
     missing = "@spectra/api" in txt and not (fe / "node_modules" / "@spectra" / "api").exists()
     if changed or missing or not (fe / "node_modules").exists():
         log("[dev] npm install …"); subprocess.run(npm(cfg.get("frontend.install_command")), cwd=fe, check=True)

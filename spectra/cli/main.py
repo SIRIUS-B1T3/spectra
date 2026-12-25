@@ -55,8 +55,9 @@ def scaffold(dest: Path, template: str, display_name: str) -> None:
     from ..core.schema import write_schema; write_schema(dest)
     pj = dest / "frontend" / "package.json"
     if pj.exists():
-        sdk = Path(__file__).resolve().parents[2] / "js_sdk"
-        pj.write_text(pj.read_text(encoding="utf-8").replace("__FW_JS_SDK__", sdk.as_posix() if sdk.is_dir() else "../../js_sdk"), encoding="utf-8")
+        from .dev_server import sdk_dir
+        sdk = sdk_dir()
+        pj.write_text(pj.read_text(encoding="utf-8").replace("__FW_JS_SDK__", sdk.as_posix() if sdk else "../../js_sdk"), encoding="utf-8")
     if (dest / "resources").is_dir():                       # yalnız kaynak dizini olan şablonlarda (ör. example) kod üret
         from ..core.resource_watcher import generate
         ts = cfg.get("frontend", {}).get("resources_ts_out", "frontend/src/generated_resources.ts")
