@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra"
-version = "0.5.8"
+version = "0.5.9"
 license = "GPL-3.0-only"
 description = "Spectra: Native-webview desktop framework: Python backend, JS/TS frontend, no bundled Chromium."
 requires-python = ">=3.10"
@@ -19,6 +19,7 @@ spectra = "spectra.cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["spectra*"]
+exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 spectra = ["bridge/*.js", "js_sdk/**/*", "templates/**/*", "templates/_base/.gitignore"]
