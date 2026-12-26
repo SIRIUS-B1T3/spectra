@@ -155,6 +155,8 @@ class Win32WebView2Driver(Driver):
         self.u32, self.k32, self.ole = C.windll.user32, C.windll.kernel32, C.windll.ole32
         self.hwnd = 0; self.env = self.ctrl = self.core = 0
         self._after_ready: list = []
+        self._extra: dict[str, dict] = {}
+        self._extra_by_hwnd: dict[int, str] = {}
         self._tray_added = False; self._hicon = None; self._tip = ""; self._menu: list = []; self._nid = 0; self._closing = False
         self._noop = None
         self._setup_prototypes()
@@ -461,6 +463,118 @@ class Win32WebView2Driver(Driver):
             self.u32.ReleaseCapture()
             self.u32.PostMessageW(self.hwnd, WM_NCLBUTTONDOWN, HT[edge], 0)
         self.dispatch(go)
+
+    # -------------------------------------------------------------- çoklu pencere (paylaşılan CoreWebView2Environment)
+    def _extra_proc(self, hwnd, msg, wp, lp):
+        wid = self._extra_by_hwnd.get(hwnd)
+        rec = self._extra.get(wid) if wid else None
+        if msg == WM_SIZE and rec and rec.get("ctrl"):
+            r = RECT(); self.u32.GetClientRect(hwnd, byref(r))
+            vcall(rec["ctrl"], 6, [RECT], r)
+            return 0
+        if msg == WM_DESTROY and wid:
+            self._extra_by_hwnd.pop(hwnd, None)
+            old = self._extra.pop(wid, None)
+            if old and old.get("ctrl"):
+                try: vcall(old["ctrl"], 24, [])
+                except Exception: pass
+            return 0
+        return self.u32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    def open_window(self, win_id: str, url: str, *, title: str = "", width: int = 800, height: int = 600,
+                    resizable: bool = True, decorations: bool = True, devtools: bool = False) -> bool:
+        if not win_id or win_id == "main" or not self.env:
+            return False
+        return bool(self.call_sync(lambda: self._open_extra(win_id, url, title, width, height, resizable, decorations, devtools)))
+
+    def _open_extra(self, win_id: str, url: str, title: str, width: int, height: int,
+                    resizable: bool, decorations: bool, devtools: bool) -> bool:
+        import json as _json
+        u = self.u32
+        if win_id in self._extra:
+            rec = self._extra[win_id]
+            u.ShowWindow(rec["hwnd"], SW_SHOW); u.SetForegroundWindow(rec["hwnd"])
+            if url and rec.get("core"): vcall(rec["core"], 5, [c_wchar_p], url)
+            return True
+        hinst = self.k32.GetModuleHandleW(None)
+        if not getattr(self, "_extra_wndproc", None):
+            self._extra_wndproc = WNDPROC(self._extra_proc)
+            wc = WNDCLASSEXW(); wc.cbSize = C.sizeof(wc); wc.lpfnWndProc = self._extra_wndproc
+            wc.hInstance = hinst; wc.hCursor = u.LoadCursorW(None, c_void_p(32512)); wc.lpszClassName = "FWExtraWindow"
+            u.RegisterClassExW(byref(wc))
+        scale = (C.windll.user32.GetDpiForSystem() or 96) / 96
+        w, h = int(width * scale), int(height * scale)
+        style = (WS_OVERLAPPEDWINDOW if decorations else (WS_POPUP | WS_THICKFRAME)) | WS_CLIPCHILDREN
+        if not resizable: style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX)
+        r = RECT(); u.SystemParametersInfoW(0x30, 0, byref(r), 0)
+        x, y = r.left + ((r.right - r.left) - w) // 2, r.top + ((r.bottom - r.top) - h) // 2
+        hwnd = u.CreateWindowExW(0, "FWExtraWindow", title or self.cfg.title, style, x, y, w, h, None, None, hinst, None)
+        if not hwnd: return False
+        rec: dict = {"hwnd": hwnd, "ctrl": 0, "core": 0, "cbs": [], "pending": []}
+        self._extra[win_id] = rec; self._extra_by_hwnd[hwnd] = win_id
+        def _on_ctrl(hr: int, ctrl: int):
+            if hr < 0 or not ctrl: return
+            rec["ctrl"] = ctrl; vcall(ctrl, 1, [])
+            core = c_void_p(); vcall(ctrl, 25, [POINTER(c_void_p)], byref(core)); rec["core"] = core.value
+            st = c_void_p(); vcall(rec["core"], 3, [POINTER(c_void_p)], byref(st))
+            dev = 1 if devtools else 0
+            vcall(st.value, 12, [c_int], dev); vcall(st.value, 14, [c_int], dev); release(st.value)
+            tok = c_int64()
+            h_msg = ComCallback([c_void_p, c_void_p], self._on_web_message)
+            h_res = ComCallback([c_void_p, c_void_p], self._on_resource)
+            h_nav = ComCallback([c_void_p, c_void_p], self._on_nav_starting)
+            rec["cbs"].extend([h_msg, h_res, h_nav])
+            vcall(rec["core"], 34, [c_void_p, POINTER(c_int64)], h_msg.ptr, byref(tok))
+            vcall(rec["core"], 55, [c_void_p, POINTER(c_int64)], h_res.ptr, byref(tok))
+            for pat in ("https://app.localhost/*", "https://res.localhost/*"):
+                vcall(rec["core"], 57, [c_wchar_p, c_int], pat, 0)
+            vcall(rec["core"], 7, [c_void_p, POINTER(c_int64)], h_nav.ptr, byref(tok))
+            init = f"window.__SPECTRA_WINDOW_ID__={_json.dumps(win_id)};\n" + self.cfg.init_script
+            vcall(rec["core"], 27, [c_wchar_p, c_void_p], init, self._noop.ptr)
+            cr = RECT(); u.GetClientRect(hwnd, byref(cr)); vcall(ctrl, 6, [RECT], cr)
+            if url: vcall(rec["core"], 5, [c_wchar_p], url)
+            for fn in rec["pending"]: fn()
+            rec["pending"].clear()
+        h_ctrl = ComCallback([c_long, c_void_p], _on_ctrl); rec["cbs"].append(h_ctrl)
+        vcall(self.env, 3, [W.HWND, c_void_p], hwnd, h_ctrl.ptr)
+        u.ShowWindow(hwnd, SW_SHOW); u.UpdateWindow(hwnd)
+        return True
+
+    def close_window(self, win_id: str) -> bool:
+        if win_id not in self._extra: return False
+        self.dispatch(lambda: self.u32.DestroyWindow(self._extra[win_id]["hwnd"]) if win_id in self._extra else None)
+        return True
+
+    def focus_window(self, win_id: str) -> bool:
+        if win_id == "main": self.focus(); return True
+        if win_id not in self._extra: return False
+        def _do():
+            rec = self._extra.get(win_id)
+            if rec: self.u32.ShowWindow(rec["hwnd"], SW_SHOW); self.u32.SetForegroundWindow(rec["hwnd"])
+        self.dispatch(_do); return True
+
+    def list_windows(self) -> list[str]:
+        return ["main", *list(self._extra.keys())]
+
+    def eval_js_window(self, win_id: str, js: str) -> bool:
+        if win_id == "main": self.eval_js(js); return True
+        if win_id not in self._extra: return False
+        def _do():
+            rec = self._extra.get(win_id)
+            if not rec: return
+            fn = lambda: vcall(rec["core"], 29, [c_wchar_p, c_void_p], js, self._noop.ptr)
+            fn() if rec.get("core") else rec["pending"].append(fn)
+        self.dispatch(_do); return True
+
+    def post_message_to(self, win_id: str, text: str) -> bool:
+        if win_id == "main": self.post_message(text); return True
+        if win_id not in self._extra: return False
+        def _do():
+            rec = self._extra.get(win_id)
+            if not rec: return
+            fn = lambda: vcall(rec["core"], 33, [c_wchar_p], text)
+            fn() if rec.get("core") else rec["pending"].append(fn)
+        self.dispatch(_do); return True
 
 
 c_char_p_t = C.c_char_p

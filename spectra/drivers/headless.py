@@ -14,6 +14,7 @@ class HeadlessDriver(Driver):
         self.sent: list[str] = []; self.js: list[str] = []; self._stop_evt = threading.Event()
         self.url = ""; self.title = cfg.title; self.visible = True
         self.notifications: list = []; self.tray_calls: list = []; self._nid = 0
+        self._extra: dict[str, dict] = {}
 
     def create(self): pass
     def run(self):
@@ -37,3 +38,35 @@ class HeadlessDriver(Driver):
     def close(self): self.handler.on_closing(); self.quit()
     def start_drag(self): pass
     def start_resize(self, edge): pass
+
+    def open_window(self, win_id, url, *, title="", width=800, height=600, resizable=True, decorations=True, devtools=False):
+        self._extra[win_id] = {"url": url, "title": title or win_id, "width": width, "height": height,
+                               "resizable": resizable, "decorations": decorations, "devtools": devtools,
+                               "js": [], "sent": [], "focused": True}
+        return True
+
+    def close_window(self, win_id):
+        return self._extra.pop(win_id, None) is not None
+
+    def focus_window(self, win_id):
+        if win_id in self._extra:
+            self._extra[win_id]["focused"] = True
+            return True
+        return win_id == "main"
+
+    def list_windows(self):
+        return ["main", *self._extra.keys()]
+
+    def eval_js_window(self, win_id, js):
+        if win_id == "main":
+            self.eval_js(js); return True
+        if win_id in self._extra:
+            self._extra[win_id]["js"].append(js); return True
+        return False
+
+    def post_message_to(self, win_id, text):
+        if win_id == "main":
+            self.post_message(text); return True
+        if win_id in self._extra:
+            self._extra[win_id]["sent"].append(text); return True
+        return False

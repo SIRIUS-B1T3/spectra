@@ -15,7 +15,7 @@ from typing import Any
 
 from . import clipboard, dialogs, paths, shell
 from .clipboard import clipboard_read, clipboard_write
-from .dialogs import FileFilter, pick, pick_file, pick_files, pick_folder, save_file
+from .dialogs import FileFilter, alert, confirm, pick, pick_file, pick_files, pick_folder, save_file
 from .errors import DialogUnavailable
 from .shell import open_path, open_url, reveal
 
@@ -41,6 +41,6 @@ def register(api) -> None:
     global _app_data
     _app_data = str(api.app.data_dir)
     shell.policy["allow_open_executables"] = bool(api.app.config.get("system.allow_open_executables"))
-    for fn in (pick_file, pick_files, pick_folder, save_file, open_url, open_path, reveal, clipboard_read, clipboard_write, info):
+    for fn in (pick_file, pick_files, pick_folder, save_file, alert, confirm, open_url, open_path, reveal, clipboard_read, clipboard_write, info):
         api.bind(fn)
     api.bind(dirs, name="paths")

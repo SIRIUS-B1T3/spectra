@@ -13,6 +13,12 @@ export const system = {
   pickFolder: (o: { title?: string; default?: string } = {}) => invoke("system.pick_folder" as any, o as any) as Promise<string | null>,
   /** Kaydetme yolu seç (dosya henüz var olmayabilir). */
   saveFile: (o: PickOptions = {}) => invoke("system.save_file" as any, o as any) as Promise<string | null>,
+  /** Yerel OS mesaj kutusu (0 MB WebView yükü). */
+  alert: (title: string, message: string, kind: "info" | "warn" | "error" = "info") =>
+    invoke("system.alert" as any, { title, message, kind } as any) as Promise<boolean>,
+  /** Yerel OS Evet/Hayır onay kutusu (0 MB WebView yükü). */
+  confirm: (title: string, message: string, kind: "info" | "warn" | "error" = "info") =>
+    invoke("system.confirm" as any, { title, message, kind } as any) as Promise<boolean>,
   /** Varsayılan tarayıcıda aç. Yalnız http(s)/mailto. */
   openUrl: (url: string) => invoke("system.open_url" as any, { url } as any) as Promise<boolean>,
   /** Dosya/klasörü varsayılan uygulamayla aç. Çalıştırılabilir/betik dosyaları engellidir (config: system.allow_open_executables). */

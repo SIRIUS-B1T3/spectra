@@ -15,6 +15,12 @@ export const appWindow = {
   show: () => invoke("window.show" as any),
   focus: () => invoke("window.focus" as any),
   isMaximized: () => invoke("window.isMaximized" as any) as Promise<boolean>,
+  /** Aynı süreçte paylaşılan WebView ortamıyla ikincil pencere açar. */
+  open: (o: { id: string; url?: string; title?: string; width?: number; height?: number; resizable?: boolean; decorations?: boolean; devtools?: boolean }) =>
+    invoke("window.open" as any, o as any) as Promise<boolean>,
+  closeId: (id: string) => invoke("window.closeId" as any, { id } as any) as Promise<boolean>,
+  focusId: (id: string) => invoke("window.focusId" as any, { id } as any) as Promise<boolean>,
+  list: () => invoke("window.list" as any) as Promise<string[]>,
 };
 
 /** Elle sürükleme: `onmousedown={nativeDrag}` (otomatik için data-py-drag-region yeterli). */

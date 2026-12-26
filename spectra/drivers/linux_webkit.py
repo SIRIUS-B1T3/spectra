@@ -82,7 +82,8 @@ class LinuxWebKitDriver(Driver):
                 "  Fedora:        sudo dnf install gtk3 webkit2gtk4.1\n"
                 "  Arch:          sudo pacman -S gtk3 webkit2gtk-4.1" + detail)
         self._keep: list = []                     # callback'lerin GC'lenmesini önler
-        self.window = self.view = self.ucm = None
+        self.window = self.view = self.ucm = self._ctx = None
+        self._extra: dict[str, dict] = {}         # ikincil pencereler (paylaşılan WebKitWebContext)
         self._last_btn = (1, 0.0, 0.0, 0)         # (button, x_root, y_root, time)
         self._ready = threading.Event()
         self._bind()
@@ -359,6 +360,7 @@ class LinuxWebKitDriver(Driver):
                                  b"base-cache-directory", os.path.join(cfg.data_dir, "cache").encode(), None)
             ctx = self.wk_ctx_new_dm(mgr)
         ctx = ctx or self.wk_ctx_default()
+        self._ctx = ctx
         # şema işleyicileri
         self._scheme_cb = _SCHEME_CB(self._on_scheme); self._keep.append(self._scheme_cb)
         for sch in (b"app", b"res"):
@@ -563,3 +565,82 @@ class LinuxWebKitDriver(Driver):
             b, x, y, t = self._last_btn
             self.gtk_window_begin_resize_drag(self.window, _EDGES[edge], b, int(x), int(y), t)
         self.dispatch(go)
+
+    # ---------------------------------------------------------------- çoklu pencere (paylaşılan WebKitWebContext)
+    def open_window(self, win_id: str, url: str, *, title: str = "", width: int = 800, height: int = 600,
+                    resizable: bool = True, decorations: bool = True, devtools: bool = False) -> bool:
+        if not win_id or win_id == "main" or self._ctx is None:
+            return False
+        return bool(self.call_sync(lambda: self._open_extra(win_id, url, title, width, height, resizable, decorations, devtools)))
+
+    def _open_extra(self, win_id: str, url: str, title: str, width: int, height: int,
+                    resizable: bool, decorations: bool, devtools: bool) -> bool:
+        import json as _json
+        if win_id in self._extra:
+            self.gtk_window_present(self._extra[win_id]["win"])
+            if url:
+                self.wk_load_uri(self._extra[win_id]["view"], url.encode())
+            return True
+        win = self.gtk_window_new(0)
+        self.gtk_window_set_title(win, (title or self.cfg.title).encode())
+        self.gtk_window_set_default_size(win, int(width), int(height))
+        self.gtk_window_set_decorated(win, 1 if decorations else 0)
+        self.gtk_window_set_resizable(win, 1 if resizable else 0)
+        self.gtk_window_set_position(win, 1)
+        if self.cfg.icon and os.path.exists(self.cfg.icon):
+            self.gtk_window_set_icon_from_file(win, self.cfg.icon.encode(), None)
+        view = self.wk_view_new(self._ctx)
+        ucm = self.wk_get_ucm(view)
+        init = f"window.__SPECTRA_WINDOW_ID__={_json.dumps(win_id)};\n" + self.cfg.init_script
+        script = self.wk_script_new(init.encode(), 1, 0, None, None)
+        self.wk_add_script(ucm, script)
+        self.wk_reg_handler(ucm, b"fw")
+        keep: list = []
+        def _c(obj, sig, proto, fn):
+            cb = proto(fn); keep.append(cb)
+            self.g_signal_connect(obj, sig, C.cast(cb, P), None, None, 0)
+        _c(ucm, b"script-message-received::fw", _MSG_CB, self._on_message)
+        _c(view, b"decide-policy", _POLICY_CB, self._on_policy)
+        _c(win, b"destroy", _NOARG_CB, lambda _w, _u: self._extra.pop(win_id, None))
+        st = self.wk_get_settings(view)
+        if self.wk_set_devtools: self.wk_set_devtools(st, 1 if devtools else 0)
+        self.gtk_container_add(win, view)
+        self._extra[win_id] = {"win": win, "view": view, "ucm": ucm, "keep": keep}
+        if url:
+            self.wk_load_uri(view, url.encode())
+        self.gtk_widget_show_all(win)
+        return True
+
+    def close_window(self, win_id: str) -> bool:
+        if win_id not in self._extra:
+            return False
+        def _do():
+            rec = self._extra.pop(win_id, None)
+            if rec: self.gtk_widget_destroy(rec["win"])
+            return rec is not None
+        return bool(self.call_sync(_do))
+
+    def focus_window(self, win_id: str) -> bool:
+        if win_id == "main":
+            self.focus(); return True
+        if win_id not in self._extra:
+            return False
+        self.dispatch(lambda: self.gtk_window_present(self._extra[win_id]["win"]) if win_id in self._extra else None)
+        return True
+
+    def list_windows(self) -> list[str]:
+        return ["main", *list(self._extra.keys())]
+
+    def eval_js_window(self, win_id: str, js: str) -> bool:
+        if win_id == "main":
+            self.eval_js(js); return True
+        if win_id not in self._extra:
+            return False
+        def _do():
+            rec = self._extra.get(win_id)
+            if not rec: return
+            b = js.encode()
+            if self.wk_eval: self.wk_eval(rec["view"], b, len(b), None, None, None, None, None)
+            else: self.wk_run_js(rec["view"], b, None, None, None)
+        self.dispatch(_do)
+        return True

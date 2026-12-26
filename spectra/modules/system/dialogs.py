@@ -88,3 +88,52 @@ def pick_folder(title: str = "", default: str = "") -> Optional[str]:
 def save_file(title: str = "", filters: Optional[list[FileFilter]] = None, default: str = "") -> Optional[str]:
     """Kaydetme yolu seçtirir (dosya henüz var olmayabilir; `default` bir dosya adı içerebilir)."""
     return pick("save", title, filters, default)                                    # type: ignore[return-value]
+
+
+# ------------------------------------------------------------------ 0 MB WebView native mesaj/onay diyalogları
+def _message_box(mode: str, title: str, message: str, kind: str = "info") -> bool:
+    """WebView motoru kaldırmadan yerel OS mesaj/onay kutusu gösterir (Windows MessageBoxW / Linux kdialog|zenity / macOS osascript)."""
+    if kind not in ("info", "warn", "error"):
+        raise ValueError(f"geçersiz kind: {kind!r} (info | warn | error)")
+    os_name = _sys()
+    if os_name == "Windows":
+        import ctypes
+        icon = {"info": 0x40, "warn": 0x30, "error": 0x10}[kind]
+        btns = 0x04 if mode == "confirm" else 0x00          # MB_YESNO | MB_OK
+        res = ctypes.windll.user32.MessageBoxW(0, str(message), str(title or "Spectra"), btns | icon)
+        return (res == 6) if mode == "confirm" else True    # IDYES = 6
+    if os_name == "Darwin":
+        esc = lambda s: str(s).replace("\\", "\\\\").replace('"', '\\"')
+        ic = {"info": "note", "warn": "caution", "error": "stop"}[kind]
+        if mode == "confirm":
+            script = f'display dialog "{esc(message)}" with title "{esc(title)}" with icon {ic} buttons {{"Cancel", "OK"}} default button "OK"'
+        else:
+            script = f'display dialog "{esc(message)}" with title "{esc(title)}" with icon {ic} buttons {{"OK"}} default button "OK"'
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+        return r.returncode == 0
+    # Linux: KDE'de kdialog, GNOME/diğerlerinde zenity (sıfır WebView yükü)
+    import os, shutil
+    prefer_kde = "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    order = ("kdialog", "zenity") if prefer_kde else ("zenity", "kdialog")
+    for tool in order:
+        if not shutil.which(tool):
+            continue
+        if tool == "kdialog":
+            flag = "--yesno" if mode == "confirm" else {"info": "--msgbox", "warn": "--sorry", "error": "--error"}[kind]
+            cmd = ["kdialog", "--title", str(title or "Spectra"), flag, str(message)]
+        else:
+            flag = "--question" if mode == "confirm" else {"info": "--info", "warn": "--warning", "error": "--error"}[kind]
+            cmd = ["zenity", flag, "--title", str(title or "Spectra"), "--text", str(message)]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        return r.returncode == 0
+    raise DialogUnavailable("Mesaj kutusu için kdialog veya zenity bulunamadı")
+
+
+def alert(title: str, message: str, kind: str = "info") -> bool:
+    """Yerel OS bilgi/uyarı/hata mesaj kutusu (0 MB WebView yükü). kind: info | warn | error."""
+    return _message_box("alert", title, message, kind)
+
+
+def confirm(title: str, message: str, kind: str = "info") -> bool:
+    """Yerel OS Evet/Hayır onay kutusu (0 MB WebView yükü). Onaylanırsa True, iptalde False."""
+    return _message_box("confirm", title, message, kind)

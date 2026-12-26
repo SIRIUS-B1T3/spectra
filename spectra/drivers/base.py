@@ -76,6 +76,37 @@ class Driver(abc.ABC):
         import json
         self.eval_js("window.__spectra__._recv(" + json.dumps(text) + ")")
 
+    # -- çoklu pencere (aynı süreç + paylaşılan WebView ortamı; platform sürücüleri ezer)
+    def open_window(self, win_id: str, url: str, *, title: str = "", width: int = 800, height: int = 600,
+                    resizable: bool = True, decorations: bool = True, devtools: bool = False) -> bool:
+        return False
+
+    def close_window(self, win_id: str) -> bool:
+        return False
+
+    def focus_window(self, win_id: str) -> bool:
+        return False
+
+    def list_windows(self) -> list[str]:
+        return ["main"]
+
+    def eval_js_window(self, win_id: str, js: str) -> bool:
+        if win_id == "main":
+            self.eval_js(js); return True
+        return False
+
+    def post_message_to(self, win_id: str, text: str) -> bool:
+        import json
+        if win_id == "main":
+            self.post_message(text); return True
+        return self.eval_js_window(win_id, "window.__spectra__._recv(" + json.dumps(text) + ")")
+
+    def post_message_all(self, text: str) -> None:
+        self.post_message(text)
+        for wid in self.list_windows():
+            if wid != "main":
+                self.post_message_to(wid, text)
+
     # -- pencere
     @abc.abstractmethod
     def set_title(self, t: str) -> None: ...

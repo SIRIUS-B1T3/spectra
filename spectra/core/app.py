@@ -181,12 +181,40 @@ class App:
     def on_bootstrap(self, fn: Callable[[BootstrapContext], Any]): self._bootstrap.append(fn); return fn
     def on_shutdown(self, fn: Callable[[], Any]): self._shutdown.append(fn); return fn
 
-    def emit(self, name: str, payload: Any = None) -> None:
-        """Python → JS olayı (thread-safe). Sayfa hazır olana kadar kuyruğa alınır."""
+    def emit(self, name: str, payload: Any = None, *, window: Optional[str] = None) -> None:
+        """Python → JS olayı (thread-safe). `window` verilmezse tüm açık pencerelere yayınlar."""
         msg = dumps({"jsonrpc": "2.0", "method": "event", "params": {"name": name, "payload": payload}})
         with self._lock:
             if not self._ready or self.driver is None: self._pending_events.append(msg); return
-        self.driver.post_message(msg)
+        if window is None:
+            self.driver.post_message_all(msg)
+        else:
+            self.driver.post_message_to(window, msg)
+
+    def open_window(self, win_id: str, path_or_url: str = "", *, title: str = "", width: int = 800, height: int = 600,
+                    resizable: bool = True, decorations: bool = True, devtools: Optional[bool] = None) -> bool:
+        """Aynı süreçte, paylaşılan WebView ortamıyla ikincil bir pencere açar."""
+        if self.driver is None: return False
+        if not path_or_url:
+            url = self.dev_url or self.driver.url_for("app", "index.html")
+        elif "://" in path_or_url:
+            url = path_or_url
+        elif self.dev_url:
+            url = self.dev_url.rstrip("/") + "/" + path_or_url.lstrip("/")
+        else:
+            url = self.driver.url_for("app", path_or_url)
+        dt = bool(self.config.get("window.devtools") if self.dev else self.config.get("window.devtools_in_prod")) if devtools is None else bool(devtools)
+        return self.driver.open_window(win_id, url, title=title or self.name, width=width, height=height,
+                                       resizable=resizable, decorations=decorations, devtools=dt)
+
+    def close_window(self, win_id: str) -> bool:
+        return bool(self.driver and self.driver.close_window(win_id))
+
+    def focus_window(self, win_id: str) -> bool:
+        return bool(self.driver and self.driver.focus_window(win_id))
+
+    def list_windows(self) -> list[str]:
+        return self.driver.list_windows() if self.driver else []
 
     def spawn(self, coro):
         """Arka plan asenkron görevi başlatır (Spectra'nın asyncio loop'unda)."""
@@ -300,6 +328,10 @@ class App:
         r.add("window.hide", self._cmd_hide)
         r.add("window.show", self._cmd_show)
         r.add("window.focus", self._cmd_focus)
+        r.add("window.open", self._cmd_win_open)
+        r.add("window.closeId", self._cmd_win_close_id)
+        r.add("window.focusId", self._cmd_win_focus_id)
+        r.add("window.list", self._cmd_win_list)
         r.add("app.notify", self._cmd_notify)
         r.add("app.quit", self._cmd_quit)
         r.add("app.capabilities", self._cmd_caps)
@@ -331,6 +363,12 @@ class App:
     def _cmd_hide(self) -> None: self.window.hide()
     def _cmd_show(self) -> None: self.window.show(); self.window.focus()
     def _cmd_focus(self) -> None: self.window.focus()
+    def _cmd_win_open(self, id: str, url: str = "", title: str = "", width: int = 800, height: int = 600,
+                      resizable: bool = True, decorations: bool = True, devtools: Optional[bool] = None) -> bool:
+        return self.open_window(id, url, title=title, width=width, height=height, resizable=resizable, decorations=decorations, devtools=devtools)
+    def _cmd_win_close_id(self, id: str) -> bool: return self.close_window(id)
+    def _cmd_win_focus_id(self, id: str) -> bool: return self.focus_window(id)
+    def _cmd_win_list(self) -> list[str]: return self.list_windows()
     def _cmd_quit(self) -> None: self.quit()
     def _cmd_notify(self, title: str, body: str = "", tag: Optional[str] = None, data: Any = None,
                     urgency: Literal["low", "normal", "critical"] = "normal", silent: bool = False) -> bool:
@@ -372,7 +410,7 @@ class App:
 
     async def _process(self, msg: dict) -> None:
         resp = await self.router.handle(msg)
-        if resp is not None: self.driver.post_message(resp)
+        if resp is not None: self.driver.post_message_all(resp)
 
     def _on_closing(self) -> None:
         if self._shutdown_done: return

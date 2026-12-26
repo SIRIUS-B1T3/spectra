@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.5.11"  # Nuitka standalone real_executable() + FW_EXE_PATH otomatik ataması
+__version__ = "0.6.0"   # Yerel 0 MB alert/confirm diyalogları + paylaşılan WebView çoklu pencere API'si
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402
