@@ -248,6 +248,19 @@ class LinuxCompatTests(unittest.TestCase):
                 self.assertIsNone(ensure_ca_bundle(platform="win32", candidates=[str(ca)], ca_dir=str(base)))
                 self.assertNotIn("SSL_CERT_FILE", os.environ)
 
+    def test_real_executable_and_appended_candidate(self):
+        from spectra.core import vfs
+        with tempfile.TemporaryDirectory() as td:
+            fake_bin = Path(td) / "ASCIIStudio"
+            fake_bin.write_bytes(b"elf")
+            with mock.patch.dict(os.environ, {"FW_EXE_PATH": str(fake_bin)}, clear=False):
+                self.assertEqual(vfs.real_executable(), fake_bin.resolve())
+                self.assertEqual(vfs.appended_candidate(), str(fake_bin))
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(vfs, "_is_compiled", return_value=True):
+                cand = vfs.appended_candidate()
+                self.assertIsNotNone(cand)
+                self.assertTrue(Path(cand).is_file())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

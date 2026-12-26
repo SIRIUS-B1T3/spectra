@@ -87,11 +87,33 @@ def _is_compiled() -> bool:
     return bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
 
 
+def real_executable() -> Path:
+    """Nuitka standalone `sys.executable`'ı sahte `<dizin>/python` yapabildiğinden gerçek çalıştırılabilir yolu döner."""
+    env = os.environ.get("FW_EXE_PATH")
+    if env:
+        return Path(env).resolve()
+    if sys.platform.startswith("linux"):
+        try:
+            p = Path(os.path.realpath("/proc/self/exe"))
+            if p.is_file():
+                return p
+        except OSError:
+            pass
+    if sys.argv and sys.argv[0]:
+        try:
+            p = Path(sys.argv[0]).resolve()
+            if p.is_file():
+                return p
+        except OSError:
+            pass
+    return Path(sys.executable).resolve()
+
+
 def app_dir() -> Path:
     """Çalıştırılabilirin bulunduğu dizin (yan dosyalar: .pak, copy dizinleri)."""
     env = os.environ.get("FW_APP_DIR")
     if env: return Path(env)
-    return Path(sys.executable if _is_compiled() else (sys.argv[0] or ".")).resolve().parent
+    return real_executable().parent if _is_compiled() else Path(sys.argv[0] or ".").resolve().parent
 
 
 def load_embedded() -> Optional[bytes]:
@@ -125,7 +147,7 @@ def open_appended(path: str | os.PathLike) -> Optional[tuple[zipfile.ZipFile, io
 def appended_candidate() -> Optional[str]:
     env = os.environ.get("FW_EXE_PATH")
     if env: return env
-    return sys.executable if _is_compiled() else None
+    return str(real_executable()) if _is_compiled() else None
 
 
 def normalize(path: str) -> Optional[str]:

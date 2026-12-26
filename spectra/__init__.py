@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.5.10"  # Linux paketli ikililer için otomatik sistem CA (SSL_CERT_FILE) bağlayıcısı
+__version__ = "0.5.11"  # Nuitka standalone real_executable() + FW_EXE_PATH otomatik ataması
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402
