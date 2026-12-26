@@ -214,6 +214,40 @@ class LinuxCompatTests(unittest.TestCase):
             ("g_object_unref", "STREAM"),
         ])
 
+    def test_linux_ssl_env_ensure_ca_bundle(self):
+        from spectra.core.ssl_env import ensure_ca_bundle
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            ca = base / "ca-certificates.crt"
+            ca.write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")
+            custom = base / "custom.pem"
+            custom.write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")
+
+            # 1. Linux'ta SSL_CERT_FILE yoksa ilk geçerli adayı bağlar
+            with mock.patch.dict(os.environ, {}, clear=True):
+                chosen = ensure_ca_bundle(platform="linux", candidates=[str(base / "missing.crt"), str(ca)], ca_dir=str(base))
+                self.assertEqual(chosen, str(ca))
+                self.assertEqual(os.environ.get("SSL_CERT_FILE"), str(ca))
+                self.assertEqual(os.environ.get("REQUESTS_CA_BUNDLE"), str(ca))
+                self.assertEqual(os.environ.get("SSL_CERT_DIR"), str(base))
+
+            # 2. Kullanıcı geçerli SSL_CERT_FILE tanımladıysa dokunmaz
+            with mock.patch.dict(os.environ, {"SSL_CERT_FILE": str(custom)}, clear=True):
+                chosen = ensure_ca_bundle(platform="linux", candidates=[str(ca)], ca_dir=str(base))
+                self.assertEqual(chosen, str(custom))
+                self.assertEqual(os.environ.get("SSL_CERT_FILE"), str(custom))
+
+            # 3. Geçersiz SSL_CERT_FILE varsa üzerine geçerli sistem CA'sını yazar
+            with mock.patch.dict(os.environ, {"SSL_CERT_FILE": str(base / "nonexistent.pem")}, clear=True):
+                chosen = ensure_ca_bundle(platform="linux", candidates=[str(ca)], ca_dir=str(base))
+                self.assertEqual(chosen, str(ca))
+                self.assertEqual(os.environ.get("SSL_CERT_FILE"), str(ca))
+
+            # 4. Windows/macOS'ta dokunmaz
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertIsNone(ensure_ca_bundle(platform="win32", candidates=[str(ca)], ca_dir=str(base)))
+                self.assertNotIn("SSL_CERT_FILE", os.environ)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

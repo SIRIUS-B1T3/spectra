@@ -439,7 +439,9 @@ def run_build(root: Path, blob_only: bool = False, no_frontend: bool = False, ta
     if cfg.get("packages.external"):          # derlenmeyen paketler: backend import edilmeden ÖNCE sys.path'e (zipimport)
         pre += f"from spectra.core import pylibs as _pl\n_pl.activate({cfg.get('app.id')!r}, {bool(cfg.get('packages.user_dir'))!r})\n"
     (stage / "__fw_entry__.py").write_text(
-        "import os, sys\nos.environ['FW_MODE'] = 'prod'\n" + pre + "from backend import main as _m\nraise SystemExit(_m.app.run())\n")
+        "import os, sys\nos.environ['FW_MODE'] = 'prod'\n"
+        "from spectra.core.ssl_env import ensure_ca_bundle as _ensure_ca\n_ensure_ca()\n"
+        + pre + "from backend import main as _m\nraise SystemExit(_m.app.run())\n")
     (stage / "app.manifest").write_text(WIN_MANIFEST)
     out = root / cfg.get("build.output"); out.mkdir(exist_ok=True)
     ctx.output = out
