@@ -172,6 +172,11 @@ class LinuxWebKitDriver(Driver):
         self.wk_set_media_stream = _fn(wk, "webkit_settings_set_enable_media_stream", None, P, c_int)
         self.wk_set_webrtc = _fn(wk, "webkit_settings_set_enable_webrtc", None, P, c_int)
         self.wk_set_mediasource = _fn(wk, "webkit_settings_set_enable_mediasource", None, P, c_int)
+        self.wk_set_webaudio = _fn(wk, "webkit_settings_set_enable_webaudio", None, P, c_int)
+        self.wk_set_webgl = _fn(wk, "webkit_settings_set_enable_webgl", None, P, c_int)
+        self.wk_set_autoplay_gesture = _fn(wk, "webkit_settings_set_media_playback_requires_user_gesture", None, P, c_int)
+        self.wk_set_clipboard = _fn(wk, "webkit_settings_set_javascript_can_access_clipboard", None, P, c_int)
+        self.wk_set_user_agent = _fn(wk, "webkit_settings_set_user_agent", None, P, c_char_p)
         self.wk_perm_allow = _fn(wk, "webkit_permission_request_allow", None, P)
         self.wk_perm_deny = _fn(wk, "webkit_permission_request_deny", None, P)
         self.wk_script_new = _fn(wk, "webkit_user_script_new", P, c_char_p, c_int, c_int, P, P)
@@ -523,17 +528,58 @@ class LinuxWebKitDriver(Driver):
         st = self.wk_settings(view) if self.wk_settings else None
         if not st:
             return
-        if self.wk_set_media_stream: self.wk_set_media_stream(st, 1)
-        if self.wk_set_webrtc: self.wk_set_webrtc(st, 1)
-        if self.wk_set_mediasource: self.wk_set_mediasource(st, 1)
+        wv = getattr(self.cfg, "webview", None) or {}
+        if self.wk_set_media_stream: self.wk_set_media_stream(st, 1 if wv.get("media_stream", False) else 0)
+        if self.wk_set_webrtc: self.wk_set_webrtc(st, 1 if wv.get("webrtc", False) else 0)
+        if self.wk_set_mediasource: self.wk_set_mediasource(st, 1 if wv.get("mediasource", True) else 0)
+        if self.wk_set_webaudio: self.wk_set_webaudio(st, 1 if wv.get("webaudio", True) else 0)
+        if self.wk_set_webgl: self.wk_set_webgl(st, 1 if wv.get("webgl", True) else 0)
+        if self.wk_set_autoplay_gesture:
+            # autoplay=True → kullanıcı tıklaması gerekmesin (0); autoplay=False → varsayılan (1)
+            self.wk_set_autoplay_gesture(st, 0 if wv.get("autoplay", False) else 1)
+        if self.wk_set_clipboard: self.wk_set_clipboard(st, 1 if wv.get("clipboard", True) else 0)
+        ua = wv.get("user_agent")
+        if ua and self.wk_set_user_agent:
+            self.wk_set_user_agent(st, str(ua).encode("utf-8"))
+        # Dinamik kaçış kapağı: spectra.config.json -> webview.webkit_settings
+        extra = wv.get("webkit_settings")
+        if isinstance(extra, dict) and getattr(self, "wk", None) is not None:
+            for raw_key, val in extra.items():
+                norm = str(raw_key).strip().replace("-", "_")
+                if not norm.replace("_", "").isalnum():
+                    print(f"[spectra] geçersiz webkit_settings anahtarı atlandı: {raw_key!r}", file=sys.stderr)
+                    continue
+                fname = norm if norm.startswith("webkit_settings_set_") else f"webkit_settings_set_{norm}"
+                if isinstance(val, bool):
+                    fn = _fn(self.wk, fname, None, P, c_int)
+                    if fn: fn(st, 1 if val else 0)
+                    else: print(f"[spectra] bilinmeyen WebKitGTK ayarı atlandı: {raw_key!r}", file=sys.stderr)
+                elif isinstance(val, int):
+                    fn = _fn(self.wk, fname, None, P, c_int)
+                    if fn: fn(st, val)
+                    else: print(f"[spectra] bilinmeyen WebKitGTK ayarı atlandı: {raw_key!r}", file=sys.stderr)
+                elif isinstance(val, str):
+                    fn = _fn(self.wk, fname, None, P, c_char_p)
+                    if fn: fn(st, val.encode("utf-8"))
+                    else: print(f"[spectra] bilinmeyen WebKitGTK ayarı atlandı: {raw_key!r}", file=sys.stderr)
+                else:
+                    print(f"[spectra] desteklenmeyen webkit_settings değer tipi ({raw_key!r}): {type(val).__name__}", file=sys.stderr)
         if self.wk_set_dev: self.wk_set_dev(st, 1 if devtools else 0)
         if devtools and self.wk_set_console and os.environ.get("FW_MODE") == "dev":
             self.wk_set_console(st, 1)
 
     def _on_permission(self, _view, req, _ud) -> int:
-        if self.wk_perm_allow and req:
-            self.wk_perm_allow(req)
-            return 1
+        if not req:
+            return 0
+        wv = getattr(self.cfg, "webview", None) or {}
+        mode = str(wv.get("permissions", "auto")).lower()
+        if mode == "allow":
+            if self.wk_perm_allow: self.wk_perm_allow(req); return 1
+        elif mode == "deny":
+            if self.wk_perm_deny: self.wk_perm_deny(req); return 1
+        else:  # auto: webrtc veya media_stream açıksa onayla
+            if (wv.get("webrtc") or wv.get("media_stream")) and self.wk_perm_allow:
+                self.wk_perm_allow(req); return 1
         return 0
 
     def _on_button(self, _w, ev, _ud) -> int:

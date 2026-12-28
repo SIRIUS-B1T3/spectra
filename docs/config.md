@@ -37,6 +37,23 @@ Pencere.
 | `linux_gpu` | string (`auto` · `native` · `compat` · `software`) | `"auto"` | WebKitGTK render modu. native: dokunma · compat: DMABuf kapalı · software: kompozisyon da kapalı (CPU). auto: NVIDIA sürücüsü + eski WebKitGTK ise software, diğer durumlarda native. |
 | `linux_transparent_clear` | boolean | `false` | Saydam pencerede her karede zemini temizle (yalnız kenar artefaktı görürseniz). |
 
+## `webview`
+
+WebView motoru yetenekleri ve izinleri (Linux WebKitGTK, Windows WebView2, macOS WKWebView).
+
+| Anahtar | Tür | Varsayılan | Açıklama |
+|---|---|---|---|
+| `webrtc` | boolean | `false` | WebRTC (RTCPeerConnection) desteği. Sesli/görüntülü görüşme için true yapın. |
+| `media_stream` | boolean | `false` | Kamera, mikrofon ve ekran paylaşımı (getUserMedia / getDisplayMedia). |
+| `mediasource` | boolean | `true` | MediaSource Extensions (MSE) video/ses akışı desteği. |
+| `webaudio` | boolean | `true` | Web Audio API desteği. |
+| `webgl` | boolean | `true` | WebGL grafik desteği. |
+| `autoplay` | boolean | `false` | true: kullanıcı tıklaması olmadan ses/video otomatik oynatılır (WebRTC gelen arama sesi için önerilir). |
+| `clipboard` | boolean | `true` | JavaScript pano erişimi (navigator.clipboard). |
+| `permissions` | string (`auto` · `allow` · `deny`) | `"auto"` | WebView izin istekleri (kamera, mikrofon, ekran paylaşımı, bildirim, konum): auto (webrtc/media_stream açıksa onayla) · allow (hepsini onayla) · deny (hepsini reddet). |
+| `user_agent` | string | null | `null` | Özel User-Agent dizesi (null = motor varsayılanı). |
+| `webkit_settings` | object | `"—"` | Linux WebKitGTK için dinamik ayarlar: herhangi bir `webkit_settings_set_<ad>` fonksiyonunu driver kodu değiştirmeden çağırır (ör. {"enable_smooth_scrolling": true}). |
+
 ## `frontend`
 
 Ön yüz (Vite).
@@ -150,6 +167,7 @@ Sistem modülleri (derleyiciden bağımsız, güncellenebilir).
 | `allow_external` | boolean | `true` | Veri dizini / uygulama yanındaki `modules/<id>/` dizinlerinden daha yeni sürümleri yükle. Kapalıysa yalnız ikilideki yerleşik sürümler çalışır. |
 | `external_dirs` | string[] | `[]` | Ek modül arama dizinleri. |
 | `disabled` | string[] | `[]` | Yüklenmeyecek modül kimlikleri (ör. ['system']). |
+| `verify` | string (`lock-only` · `strict` · `off`) | `"lock-only"` | Uygulama yanındaki (app) modüllerin bütünlük doğrulaması: lock-only (varsayılan), strict (kilit yoksa reddet), off (kapalı). |
 
 ## `system`
 

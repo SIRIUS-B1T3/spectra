@@ -32,6 +32,10 @@ class NSRect(C.Structure):
     _fields_ = [("x", CGFloat), ("y", CGFloat), ("w", CGFloat), ("h", CGFloat)]
 
 
+class NSSize(C.Structure):
+    _fields_ = [("w", CGFloat), ("h", CGFloat)]
+
+
 def cls(n: str) -> int: return objc.objc_getClass(n.encode())
 def sel(n: str) -> int: return objc.sel_registerName(n.encode())
 
@@ -116,6 +120,8 @@ class DarwinWKWebViewDriver(Driver):
                 btn = msg(self.win, "standardWindowButton:", b, types=[c_long])
                 if btn: msg(btn, "setHidden:", True, types=[c_bool])
         self.web = msg(msg(cls("WKWebView"), "alloc"), "initWithFrame:configuration:", rect, conf, types=[NSRect, c_void_p])
+        ua = (getattr(cfg, "webview", None) or {}).get("user_agent")
+        if ua: msg(self.web, "setCustomUserAgent:", nsstr(str(ua)))
         msg(self.web, "setAutoresizingMask:", 18, types=[c_ulong])      # width|height sizable
         msg(self.win, "setContentView:", self.web)
         if cfg.center: msg(self.win, "center")

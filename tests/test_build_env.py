@@ -262,25 +262,68 @@ class LinuxCompatTests(unittest.TestCase):
                 self.assertTrue(Path(cand).is_file())
 
     def test_linux_webkit_enables_webrtc_media_stream_and_allows_permissions(self):
+        from spectra.drivers.base import WindowConfig
         from spectra.drivers.linux_webkit import LinuxWebKitDriver
         drv = LinuxWebKitDriver.__new__(LinuxWebKitDriver)
         calls = []
+
+        class _FakeWk:
+            webkit_settings_set_enable_smooth_scrolling = staticmethod(lambda st, val: calls.append(("smooth_scrolling", st, val)))
+            webkit_settings_set_default_font_size = staticmethod(lambda st, val: calls.append(("font_size", st, val)))
+
+        drv.wk = _FakeWk()
+        drv.cfg = WindowConfig(webview={
+            "webrtc": True,
+            "media_stream": True,
+            "mediasource": True,
+            "webaudio": True,
+            "webgl": True,
+            "autoplay": True,
+            "clipboard": True,
+            "permissions": "auto",
+            "user_agent": "HyperArea/1.0",
+            "webkit_settings": {
+                "enable-smooth-scrolling": True,
+                "default_font_size": 16,
+            },
+        })
         drv.wk_settings = lambda v: f"settings({v})"
         drv.wk_set_media_stream = lambda st, val: calls.append(("media_stream", st, val))
         drv.wk_set_webrtc = lambda st, val: calls.append(("webrtc", st, val))
         drv.wk_set_mediasource = lambda st, val: calls.append(("mediasource", st, val))
+        drv.wk_set_webaudio = lambda st, val: calls.append(("webaudio", st, val))
+        drv.wk_set_webgl = lambda st, val: calls.append(("webgl", st, val))
+        drv.wk_set_autoplay_gesture = lambda st, val: calls.append(("gesture", st, val))
+        drv.wk_set_clipboard = lambda st, val: calls.append(("clipboard", st, val))
+        drv.wk_set_user_agent = lambda st, val: calls.append(("ua", st, val))
         drv.wk_set_dev = lambda st, val: calls.append(("dev", st, val))
         drv.wk_set_console = lambda st, val: calls.append(("console", st, val))
         drv.wk_perm_allow = lambda req: calls.append(("perm_allow", req))
+        drv.wk_perm_deny = lambda req: calls.append(("perm_deny", req))
 
         drv._configure_view_settings("v1", devtools=False)
         self.assertIn(("media_stream", "settings(v1)", 1), calls)
         self.assertIn(("webrtc", "settings(v1)", 1), calls)
         self.assertIn(("mediasource", "settings(v1)", 1), calls)
+        self.assertIn(("webaudio", "settings(v1)", 1), calls)
+        self.assertIn(("webgl", "settings(v1)", 1), calls)
+        self.assertIn(("gesture", "settings(v1)", 0), calls)
+        self.assertIn(("clipboard", "settings(v1)", 1), calls)
+        self.assertIn(("ua", "settings(v1)", b"HyperArea/1.0"), calls)
+        self.assertIn(("smooth_scrolling", "settings(v1)", 1), calls)
+        self.assertIn(("font_size", "settings(v1)", 16), calls)
         self.assertIn(("dev", "settings(v1)", 0), calls)
 
+        # permissions: auto + webrtc=True → allow
         self.assertEqual(drv._on_permission("v1", "req42", None), 1)
         self.assertIn(("perm_allow", "req42"), calls)
+        # permissions: deny → deny
+        drv.cfg.webview["permissions"] = "deny"
+        self.assertEqual(drv._on_permission("v1", "req43", None), 1)
+        self.assertIn(("perm_deny", "req43"), calls)
+        # permissions: auto + webrtc=False & media_stream=False → default (0)
+        drv.cfg.webview.update({"permissions": "auto", "webrtc": False, "media_stream": False})
+        self.assertEqual(drv._on_permission("v1", "req44", None), 0)
         self.assertEqual(drv._on_permission("v1", None, None), 0)
 
 

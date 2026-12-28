@@ -574,7 +574,8 @@ class App:
                           center=w["center"], devtools=bool(w["devtools"]) and self.dev or bool(w.get("devtools_in_prod")),
                           icon=self._resolve_window_icon(w), app_id=self.config.get("app.id"),
                           data_dir=str(self.data_dir / "webview"), allowed_origins=tuple(origins),
-                          transparent=bool(w.get("transparent")), linux_backend=str(w.get("linux_backend", "auto")), linux_gpu=str(w.get("linux_gpu", "auto")), linux_transparent_clear=bool(w.get("linux_transparent_clear", False)))
+                          transparent=bool(w.get("transparent")), linux_backend=str(w.get("linux_backend", "auto")), linux_gpu=str(w.get("linux_gpu", "auto")), linux_transparent_clear=bool(w.get("linux_transparent_clear", False)),
+                          webview=dict(self.config.get("webview") or {}))
         self.driver = create_driver(wc, _Handler(self), driver)
         self._scheme_map = dict(self.driver.scheme_map)
         if self.dev_url and not self._scheme_map and os.environ.get("FW_DEV_RES", "http") == "http":

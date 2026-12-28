@@ -41,7 +41,7 @@ class SchemaTests(unittest.TestCase):
         from spectra.drivers.base import WindowConfig
         import dataclasses
         internal = {"init_script", "allowed_origins", "app_id", "data_dir"}
-        undocumented = [f.name for f in dataclasses.fields(WindowConfig) if f.name not in internal and f.name not in SCHEMA["properties"]["window"]["properties"]]
+        undocumented = [f.name for f in dataclasses.fields(WindowConfig) if f.name not in internal and f.name not in SCHEMA["properties"]["window"]["properties"] and f.name not in SCHEMA["properties"]]
         self.assertEqual(undocumented, [])
 
     def test_descriptions_everywhere(self):

@@ -84,6 +84,21 @@ SCHEMA: dict[str, Any] = {
                            "auto: NVIDIA sürücüsü + eski WebKitGTK ise software, diğer durumlarda native.", enum=["auto", "native", "compat", "software"]),
             "linux_transparent_clear": S("boolean", False, "Saydam pencerede her karede zemini temizle (yalnız kenar artefaktı görürseniz)."),
         }),
+        "webview": O("WebView motoru yetenekleri ve izinleri (Linux WebKitGTK, Windows WebView2, macOS WKWebView).", {
+            "webrtc": S("boolean", False, "WebRTC (RTCPeerConnection) desteği. Sesli/görüntülü görüşme için true yapın."),
+            "media_stream": S("boolean", False, "Kamera, mikrofon ve ekran paylaşımı (getUserMedia / getDisplayMedia)."),
+            "mediasource": S("boolean", True, "MediaSource Extensions (MSE) video/ses akışı desteği."),
+            "webaudio": S("boolean", True, "Web Audio API desteği."),
+            "webgl": S("boolean", True, "WebGL grafik desteği."),
+            "autoplay": S("boolean", False, "true: kullanıcı tıklaması olmadan ses/video otomatik oynatılır (WebRTC gelen arama sesi için önerilir)."),
+            "clipboard": S("boolean", True, "JavaScript pano erişimi (navigator.clipboard)."),
+            "permissions": S("string", "auto", "WebView izin istekleri (kamera, mikrofon, ekran paylaşımı, bildirim, konum): "
+                             "auto (webrtc/media_stream açıksa onayla) · allow (hepsini onayla) · deny (hepsini reddet).",
+                             enum=["auto", "allow", "deny"]),
+            "user_agent": S(["string", "null"], None, "Özel User-Agent dizesi (null = motor varsayılanı)."),
+            "webkit_settings": O("Linux WebKitGTK için dinamik ayarlar: herhangi bir `webkit_settings_set_<ad>` fonksiyonunu "
+                                 "driver kodu değiştirmeden çağırır (ör. {\"enable_smooth_scrolling\": true}).", {}, extra=True),
+        }),
         "frontend": O("Ön yüz (Vite).", {
             "dir": S("string", "frontend", "Ön yüz dizini."),
             "dist": S("string", "dist", "Üretim çıktısı (frontend.dir'e göre)."),

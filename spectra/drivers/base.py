@@ -31,6 +31,7 @@ class WindowConfig:
     linux_transparent_clear: bool = False     # saydam pencerede her karede zemini temizle (yalnız artefakt görürseniz; bkz. README)
     linux_gpu: str = "auto"                   # auto | native | compat | software  (WebKitGTK DMABuf/GBM sorunları için)
     allowed_origins: tuple = ()               # ana çerçevede gezinmeye izin verilen origin'ler (dev server vb.)
+    webview: dict = dataclasses.field(default_factory=dict)  # spectra.config.json -> webview ayarları ve izinleri
 
 
 class DriverHandler:

@@ -31,7 +31,7 @@ _IID_IMARSHAL = uuid.UUID("00000003-0000-0000-C000-000000000046").bytes_le
 # ---- Win32 sabitleri
 WM_DESTROY, WM_SIZE, WM_MOVE, WM_SETFOCUS, WM_CLOSE, WM_GETMINMAXINFO, WM_NCCALCSIZE = 0x2, 0x5, 0x3, 0x7, 0x10, 0x24, 0x83
 WM_NCLBUTTONDOWN, WM_APP_DISPATCH = 0xA1, 0x8001
-WS_OVERLAPPEDWINDOW, WS_THICKFRAME, WS_MAXIMIZEBOX, WS_CLIPCHILDREN = 0xCF0000, 0x40000, 0x10000, 0x2000000
+WS_OVERLAPPEDWINDOW, WS_POPUP, WS_THICKFRAME, WS_MAXIMIZEBOX, WS_CLIPCHILDREN = 0xCF0000, 0x80000000, 0x40000, 0x10000, 0x2000000
 SW_MINIMIZE, SW_MAXIMIZE, SW_RESTORE, SW_HIDE, SW_SHOW = 6, 3, 9, 0, 5
 HT = {"w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14, "s": 15, "sw": 16, "se": 17}
 HTCAPTION = 2
@@ -264,6 +264,8 @@ class Win32WebView2Driver(Driver):
             vcall(self.core, 57, [c_wchar_p, c_int], pat, 0)                      # AddWebResourceRequestedFilter(ALL)
         self._h_nav = ComCallback([c_void_p, c_void_p], self._on_nav_starting)
         vcall(self.core, 7, [c_void_p, POINTER(c_int64)], self._h_nav.ptr, byref(tok))
+        self._h_perm = ComCallback([c_void_p, c_void_p], self._on_permission_requested)
+        vcall(self.core, 15, [c_void_p, POINTER(c_int64)], self._h_perm.ptr, byref(tok))  # add_PermissionRequested
         self._h_newwin = ComCallback([c_void_p, c_void_p], self._on_new_window)
         vcall(self.core, 44, [c_void_p, POINTER(c_int64)], self._h_newwin.ptr, byref(tok))
         vcall(self.core, 27, [c_wchar_p, c_void_p], self.cfg.init_script, self._noop.ptr)   # AddScriptToExecuteOnDocumentCreated
@@ -316,6 +318,17 @@ class Win32WebView2Driver(Driver):
         u = c_void_p(); vcall(args, 3, [POINTER(c_void_p)], byref(u)); uri = _wstr(u.value)
         vcall(args, 6, [c_int], 1)                                                 # put_Handled
         self.open_external(uri)
+
+    def _on_permission_requested(self, sender: int, args: int) -> None:
+        wv = getattr(self.cfg, "webview", None) or {}
+        mode = str(wv.get("permissions", "auto")).lower()
+        # COREWEBVIEW2_PERMISSION_STATE: 0=DEFAULT, 1=ALLOW, 2=DENY
+        if mode == "allow":
+            vcall(args, 7, [c_int], 1)                                             # put_State(ALLOW)
+        elif mode == "deny":
+            vcall(args, 7, [c_int], 2)                                             # put_State(DENY)
+        elif wv.get("webrtc") or wv.get("media_stream"):
+            vcall(args, 7, [c_int], 1)                                             # auto: ALLOW
 
     # -------------------------------------------------------------- pencere prosedürü
     def _proc(self, hwnd, msg, wp, lp) -> int:
@@ -523,12 +536,14 @@ class Win32WebView2Driver(Driver):
             h_msg = ComCallback([c_void_p, c_void_p], self._on_web_message)
             h_res = ComCallback([c_void_p, c_void_p], self._on_resource)
             h_nav = ComCallback([c_void_p, c_void_p], self._on_nav_starting)
-            rec["cbs"].extend([h_msg, h_res, h_nav])
+            h_perm = ComCallback([c_void_p, c_void_p], self._on_permission_requested)
+            rec["cbs"].extend([h_msg, h_res, h_nav, h_perm])
             vcall(rec["core"], 34, [c_void_p, POINTER(c_int64)], h_msg.ptr, byref(tok))
             vcall(rec["core"], 55, [c_void_p, POINTER(c_int64)], h_res.ptr, byref(tok))
             for pat in ("https://app.localhost/*", "https://res.localhost/*"):
                 vcall(rec["core"], 57, [c_wchar_p, c_int], pat, 0)
             vcall(rec["core"], 7, [c_void_p, POINTER(c_int64)], h_nav.ptr, byref(tok))
+            vcall(rec["core"], 15, [c_void_p, POINTER(c_int64)], h_perm.ptr, byref(tok))
             init = f"window.__SPECTRA_WINDOW_ID__={_json.dumps(win_id)};\n" + self.cfg.init_script
             vcall(rec["core"], 27, [c_wchar_p, c_void_p], init, self._noop.ptr)
             cr = RECT(); u.GetClientRect(hwnd, byref(cr)); vcall(ctrl, 6, [RECT], cr)
