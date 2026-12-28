@@ -144,7 +144,7 @@ class App:
             self.vfs.csp = self.config.get("security.csp") or self.vfs.csp
         if name: self.config.data["app"]["name"] = name
         self.name = self.config.get("app.name")
-        self.data_dir = platform_data_dir(self.config.get("app.id"))
+        self.data_dir = Path(os.environ["FW_DATA_DIR"]) if os.environ.get("FW_DATA_DIR") else platform_data_dir(self.config.get("app.id"))
         self.router = Router(app=self, dev=self.dev)
         self.router.on_error = self._on_rpc_error
         self.plugins = PluginManager(self)

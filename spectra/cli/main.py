@@ -204,6 +204,25 @@ def cmd_devkit(a):
         raise SystemExit(f"[devkit] {cli_error(str(exc))}")
 
 
+def cmd_mobile(a):
+    from .mobile import build_android, init_android, mobile_doctor, sync_android
+    act = a.mob_action
+    if act == "doctor":
+        d = mobile_doctor()
+        ok = lambda v: "✔" if v else "✘"
+        print(f"{ok(d['java'])} java   {ok(d['gradle'])} gradle   {ok(d['adb'])} adb   {ok(d['android_home'])} ANDROID_HOME   {ok(d['xcodebuild'])} xcodebuild")
+        return
+    root = _root(a.path)
+    if act == "init":
+        out = init_android(root, overwrite=bool(a.force))
+        print(f"✔ oluşturuldu: {out.relative_to(root)} (Android Gradle + Kotlin + Chaquopy)")
+    elif act == "sync":
+        info = sync_android(root)
+        print(f"✔ senkronize edildi: {info['android_dir']} ({info['bundle_bytes'] / 1024:.1f} KiB, {info['files']} dosya)")
+    elif act == "build":
+        raise SystemExit(build_android(root, release=bool(a.release)))
+
+
 def cmd_self(a):
     from ..dist import feed, home as home_mod, selfupdate
     try:
@@ -279,6 +298,12 @@ def main(argv=None):
     s.add_argument("--archive", action="store_true", help="<ad>-<sürüm>-<platform>-<mimari>.tar.gz|zip üret")
     s.add_argument("--skip-preflight", action="store_true", help="sistem bağımlılığı denetimini atla")
     s.add_argument("--locked", action="store_true", help="spectra.lock uyuşmazsa derlemeyi durdur"); s.set_defaults(f=cmd_build)
+    s = sp.add_parser("mobile", help="mobil proje iskeleti ve Android derleme (init|sync|build|doctor)"); s.add_argument("--path"); s.set_defaults(f=cmd_mobile)
+    ms = s.add_subparsers(dest="mob_action", required=True)
+    t = ms.add_parser("init", help="Android Gradle/Kotlin projesi üret"); t.add_argument("target", choices=["android"]); t.add_argument("--force", action="store_true")
+    t = ms.add_parser("sync", help="VFS + backend'i Android projesine senkronize et"); t.add_argument("target", choices=["android"])
+    t = ms.add_parser("build", help="Android APK derle"); t.add_argument("target", choices=["android"]); t.add_argument("--release", action="store_true")
+    ms.add_parser("doctor", help="mobil derleme araçlarını denetle (java/gradle/ANDROID_HOME)")
     s = sp.add_parser("schema", help="IDE için spectra.schema.json yaz (otomatik tamamlama)"); s.add_argument("--path"); s.set_defaults(f=cmd_schema)
     s = sp.add_parser("docs", help="config başvuru belgesini şemadan üret"); s.add_argument("--out", default="docs/config.md"); s.set_defaults(f=cmd_docs)
     s = sp.add_parser("ci", help="CI iş akışı üret (platform matrisi)"); s.add_argument("provider", choices=["github"])

@@ -174,6 +174,7 @@ _HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
             ("new", "Şablondan yeni proje oluştur"),
             ("dev", "Geliştirme sunucusunu başlat (hot-reload)"),
             ("build", "Üretim paketi derle (Nuitka / PyInstaller)"),
+            ("mobile", "Mobil proje iskeleti ve Android derleme (init, sync, build, doctor)"),
             ("doctor", "Ortam ve bağımlılık denetimi"),
         ]),
         ("Modüller", [
@@ -201,6 +202,7 @@ _HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
             ("new", "Create a new project from a template"),
             ("dev", "Start development server (hot-reload)"),
             ("build", "Build production bundle (Nuitka / PyInstaller)"),
+            ("mobile", "Mobile project scaffold and Android build (init, sync, build, doctor)"),
             ("doctor", "Check environment and prerequisites"),
         ]),
         ("Modules", [

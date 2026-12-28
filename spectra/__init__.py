@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.6.0"   # Yerel 0 MB alert/confirm diyalogları + paylaşılan WebView çoklu pencere API'si
+__version__ = "0.6.1"   # Mobil sürücü (Android/iOS loopback HTTP+SSE) + Android Gradle/Kotlin iskeleti
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402
