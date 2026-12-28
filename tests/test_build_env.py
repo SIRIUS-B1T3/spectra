@@ -261,6 +261,28 @@ class LinuxCompatTests(unittest.TestCase):
                 self.assertIsNotNone(cand)
                 self.assertTrue(Path(cand).is_file())
 
+    def test_linux_webkit_enables_webrtc_media_stream_and_allows_permissions(self):
+        from spectra.drivers.linux_webkit import LinuxWebKitDriver
+        drv = LinuxWebKitDriver.__new__(LinuxWebKitDriver)
+        calls = []
+        drv.wk_settings = lambda v: f"settings({v})"
+        drv.wk_set_media_stream = lambda st, val: calls.append(("media_stream", st, val))
+        drv.wk_set_webrtc = lambda st, val: calls.append(("webrtc", st, val))
+        drv.wk_set_mediasource = lambda st, val: calls.append(("mediasource", st, val))
+        drv.wk_set_dev = lambda st, val: calls.append(("dev", st, val))
+        drv.wk_set_console = lambda st, val: calls.append(("console", st, val))
+        drv.wk_perm_allow = lambda req: calls.append(("perm_allow", req))
+
+        drv._configure_view_settings("v1", devtools=False)
+        self.assertIn(("media_stream", "settings(v1)", 1), calls)
+        self.assertIn(("webrtc", "settings(v1)", 1), calls)
+        self.assertIn(("mediasource", "settings(v1)", 1), calls)
+        self.assertIn(("dev", "settings(v1)", 0), calls)
+
+        self.assertEqual(drv._on_permission("v1", "req42", None), 1)
+        self.assertIn(("perm_allow", "req42"), calls)
+        self.assertEqual(drv._on_permission("v1", None, None), 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

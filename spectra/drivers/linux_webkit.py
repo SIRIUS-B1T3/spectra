@@ -169,6 +169,11 @@ class LinuxWebKitDriver(Driver):
         self.wk_settings = _fn(wk, "webkit_web_view_get_settings", P, P)
         self.wk_set_dev = _fn(wk, "webkit_settings_set_enable_developer_extras", None, P, c_int)
         self.wk_set_console = _fn(wk, "webkit_settings_set_enable_write_console_messages_to_stdout", None, P, c_int)
+        self.wk_set_media_stream = _fn(wk, "webkit_settings_set_enable_media_stream", None, P, c_int)
+        self.wk_set_webrtc = _fn(wk, "webkit_settings_set_enable_webrtc", None, P, c_int)
+        self.wk_set_mediasource = _fn(wk, "webkit_settings_set_enable_mediasource", None, P, c_int)
+        self.wk_perm_allow = _fn(wk, "webkit_permission_request_allow", None, P)
+        self.wk_perm_deny = _fn(wk, "webkit_permission_request_deny", None, P)
         self.wk_script_new = _fn(wk, "webkit_user_script_new", P, c_char_p, c_int, c_int, P, P)
         self.wk_add_script = _fn(wk, "webkit_user_content_manager_add_script", None, P, P)
         self.wk_reg_handler = _fn(wk, "webkit_user_content_manager_register_script_message_handler", c_int, P, c_char_p)
@@ -394,11 +399,10 @@ class LinuxWebKitDriver(Driver):
         self.wk_reg_handler(self.ucm, b"fw")
         self._connect(self.ucm, b"script-message-received::fw", _MSG_CB, self._on_message)
         self._connect(self.view, b"decide-policy", _POLICY_CB, self._on_policy)
+        self._connect(self.view, b"permission-request", _EVENT_CB, self._on_permission)
         self._connect(self.view, b"button-press-event", _EVENT_CB, self._on_button)
+        self._configure_view_settings(self.view, devtools=cfg.devtools)
         if not cfg.devtools: self._connect(self.view, b"context-menu", _CTXMENU_CB, lambda *a: 1)
-        else:
-            st = self.wk_settings(self.view); self.wk_set_dev(st, 1)
-            if self.wk_set_console and os.environ.get("FW_MODE") == "dev": self.wk_set_console(st, 1)   # JS console → terminal
         if not cfg.decorations:        # pencere yöneticisi ilk hint'i kaçırırsa: realize/map anında ve show_all sonrasında tekrar uygula
             self._connect(self.window, b"realize", _NOARG_CB, lambda *a: self._apply_decorations())
             self._connect(self.window, b"map-event", _EVENT_CB, lambda *a: (self._apply_decorations(), 0)[1])
@@ -515,6 +519,23 @@ class LinuxWebKitDriver(Driver):
         self.open_external(uri)
         return 1
 
+    def _configure_view_settings(self, view, *, devtools: bool) -> None:
+        st = self.wk_settings(view) if self.wk_settings else None
+        if not st:
+            return
+        if self.wk_set_media_stream: self.wk_set_media_stream(st, 1)
+        if self.wk_set_webrtc: self.wk_set_webrtc(st, 1)
+        if self.wk_set_mediasource: self.wk_set_mediasource(st, 1)
+        if self.wk_set_dev: self.wk_set_dev(st, 1 if devtools else 0)
+        if devtools and self.wk_set_console and os.environ.get("FW_MODE") == "dev":
+            self.wk_set_console(st, 1)
+
+    def _on_permission(self, _view, req, _ud) -> int:
+        if self.wk_perm_allow and req:
+            self.wk_perm_allow(req)
+            return 1
+        return 0
+
     def _on_button(self, _w, ev, _ud) -> int:
         e = _GdkEventButton.from_address(ev)
         self._last_btn = (e.button or 1, e.x_root, e.y_root, e.time)
@@ -601,9 +622,9 @@ class LinuxWebKitDriver(Driver):
             self.g_signal_connect(obj, sig, C.cast(cb, P), None, None, 0)
         _c(ucm, b"script-message-received::fw", _MSG_CB, self._on_message)
         _c(view, b"decide-policy", _POLICY_CB, self._on_policy)
+        _c(view, b"permission-request", _EVENT_CB, self._on_permission)
         _c(win, b"destroy", _NOARG_CB, lambda _w, _u: self._extra.pop(win_id, None))
-        st = self.wk_get_settings(view)
-        if self.wk_set_devtools: self.wk_set_devtools(st, 1 if devtools else 0)
+        self._configure_view_settings(view, devtools=devtools)
         self.gtk_container_add(win, view)
         self._extra[win_id] = {"win": win, "view": view, "ucm": ucm, "keep": keep}
         if url:
