@@ -343,6 +343,7 @@ class App:
         r.add("spectra.modules", self._cmd_modules)
         r.add("spectra.ready", self._cmd_ready)
         r.add("spectra.emit", self._cmd_emit)
+        r.add("spectra.uiError", self._cmd_ui_error)
         r.add("spectra.plugins", self._cmd_plugins)
         r.add("spectra.info", self._cmd_info)
 
@@ -379,6 +380,12 @@ class App:
     def _cmd_tray_menu(self, items: list[dict[str, Any]]) -> bool: return self.tray.set_menu(items)
     def _cmd_tray_tip(self, text: str) -> bool: return self.tray.set_tooltip(text)
     def _cmd_emit(self, name: str, payload: Any = None) -> None: self._dispatch_events(name, payload)
+    def _cmd_ui_error(self, message: str, kind: str = "error", source: str = "", line: int = 0, col: int = 0, stack: str = "") -> None:
+        self.log(f"UI {kind}: {message}" + (f" ({source}:{line})" if source else ""))
+        if probe.wants("error"):
+            site = {"file": source, "line": int(line or 0)} if source else None
+            probe.emit("error", "ui-exception", site=site, kind=kind, message=message, source=source, line=int(line or 0), col=int(col or 0), stack=stack[:2000])
+        self._dispatch_events("ui-error", {"kind": kind, "message": message, "source": source, "line": int(line or 0), "col": int(col or 0), "stack": stack})
     def _cmd_plugins(self) -> list[dict]: return self.plugins.info()
     def _cmd_info(self) -> dict:
         return {"name": self.name, "version": self.config.get("app.version"), "spectra": __version__,

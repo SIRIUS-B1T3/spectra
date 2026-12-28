@@ -69,6 +69,30 @@
     }
   }
 
+  // ---- Yakalanmamış UI (JS) hatalarını backend / Prism'e bildir -------------------------
+  function reportUiError(kind, message, source, line, col, stack) {
+    try {
+      notify("spectra.uiError", {
+        kind: String(kind || "error"),
+        message: String(message || "Unknown UI error"),
+        source: String(source || location.href || ""),
+        line: Number(line || 0),
+        col: Number(col || 0),
+        stack: String(stack || "").slice(0, 4000)
+      });
+    } catch (e) {}
+  }
+  window.addEventListener("error", function (ev) {
+    var err = ev && ev.error;
+    var msg = (ev && ev.message) || (err && err.message) || "Script error";
+    reportUiError("error", msg, ev && ev.filename, ev && ev.lineno, ev && ev.colno, err && err.stack);
+  });
+  window.addEventListener("unhandledrejection", function (ev) {
+    var r = ev && ev.reason;
+    var msg = (r && r.message) ? r.message : String(r || "Unhandled promise rejection");
+    reportUiError("unhandledrejection", msg, location.href, 0, 0, r && r.stack);
+  });
+
   // ---- Dev error overlay (yalnızca dev) -------------------------------------------------
   var overlay, errors = [];
   function showError(title, message, detail) {

@@ -50,7 +50,13 @@ def cmd_modules(a, root: Path) -> None:
         as_json = bool(getattr(a, "json", False))
         if act == "list":
             lock = load_lock(root) or {"modules": {}}
-            mods = lock.get("modules") or {}
+            mods = dict(lock.get("modules") or {})
+            if "system" not in mods:
+                try:
+                    from ..modules import system as _sys_mod
+                    mods["system"] = {"version": getattr(_sys_mod, "__version__", "1.1.0"), "source": "builtin"}
+                except Exception:
+                    pass
             if as_json:
                 print(json.dumps([{"id": mid, **info} for mid, info in sorted(mods.items())], ensure_ascii=False))
                 return
