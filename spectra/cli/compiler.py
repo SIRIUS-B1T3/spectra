@@ -440,6 +440,9 @@ def run_build(root: Path, blob_only: bool = False, no_frontend: bool = False, ta
         pre += f"from spectra.core import pylibs as _pl\n_pl.activate({cfg.get('app.id')!r}, {bool(cfg.get('packages.user_dir'))!r})\n"
     (stage / "__fw_entry__.py").write_text(
         "import os, sys\nos.environ['FW_MODE'] = 'prod'\n"
+        "_bdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backend')\n"
+        "if os.path.isdir(_bdir) and _bdir not in sys.path:\n"
+        "    sys.path.insert(0, _bdir)\n"
         "from spectra.core.vfs import real_executable as _real_exe\n"
         "os.environ.setdefault('FW_EXE_PATH', str(_real_exe()))\n"
         "from spectra.core.ssl_env import ensure_ca_bundle as _ensure_ca\n_ensure_ca()\n"
@@ -514,13 +517,15 @@ def run_build(root: Path, blob_only: bool = False, no_frontend: bool = False, ta
     elif comp == "pyinstaller":
         py = em.ensure_env(root, extra=["pyinstaller"])
         cmd = [str(py), "-m", "PyInstaller", "--noconfirm", "--windowed", "--name", name, "--distpath", str(out),
-               "--paths", str(em.SPECTRA_PARENT), "--collect-data", "spectra", "--hidden-import", "backend.main",
+               "--paths", str(em.SPECTRA_PARENT), "--paths", str(stage / "backend"), "--collect-data", "spectra", "--hidden-import", "backend.main",
                "--manifest", "app.manifest", "--onedir" if cfg.get("build.mode") != "onefile" else "--onefile",
                *_pyi_user_flags(cfg, ctx), *(a for m in excl for a in ("--exclude-module", m)), "__fw_entry__.py"]
     else:
         raise SystemExit(f"[build] bilinmeyen derleyici: {comp}")
     ctx.log("derleme komutu:", " ".join(cmd[1:]))
-    subprocess.run(cmd, cwd=stage, env=em.child_env(root, {"FW_MODE": "prod"}), check=True)
+    build_env = em.child_env(root, {"FW_MODE": "prod"})
+    build_env["PYTHONPATH"] = str(stage / "backend") + os.pathsep + build_env.get("PYTHONPATH", "")
+    subprocess.run(cmd, cwd=stage, env=build_env, check=True)
     exe = _finalize_output(out, name, comp, cfg.get("build.mode"), ctx)
     if exe is None: ctx.log("⚠ çalıştırılabilir bulunamadı; .pak/copy dosyaları ve (append ise) blob yerleştirilemedi")
     else:

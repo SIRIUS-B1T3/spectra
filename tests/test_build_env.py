@@ -326,6 +326,12 @@ class LinuxCompatTests(unittest.TestCase):
         self.assertEqual(drv._on_permission("v1", "req44", None), 0)
         self.assertEqual(drv._on_permission("v1", None, None), 0)
 
+    def test_fw_entry_adds_backend_dir_for_sibling_imports(self):
+        from spectra.cli import compiler
+        src = Path(compiler.__file__).read_text(encoding="utf-8")
+        self.assertIn("os.path.join(os.path.dirname(os.path.abspath(__file__)), 'backend')", src)
+        self.assertIn('build_env["PYTHONPATH"] = str(stage / "backend")', src)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
