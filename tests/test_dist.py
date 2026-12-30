@@ -481,7 +481,8 @@ class DistInstallerTests(unittest.TestCase):
             txt = out.getvalue()
             self.assertIn("Proje:", txt)
             self.assertIn("Modüller:", txt)
-            self.assertIn("Geliştirici Araçları:", txt)
+            self.assertIn("Araçlar:", txt)
+            self.assertIn("Güncelleme:", txt)
             self.assertNotIn("{new,dev,prism", txt)
         with mock.patch.dict(os.environ, {"SPECTRA_LANG": "en"}):
             out = io.StringIO()
@@ -490,7 +491,27 @@ class DistInstallerTests(unittest.TestCase):
             txt = out.getvalue()
             self.assertIn("Project:", txt)
             self.assertIn("Modules:", txt)
-            self.assertIn("Developer Tools:", txt)
+            self.assertIn("Tools:", txt)
+            self.assertIn("Update:", txt)
+
+    def test_23_unified_update_check_prints_notes_and_link(self):
+        fake_res = {
+            "current": "0.6.6",
+            "latest": "0.6.7",
+            "update_available": True,
+            "notes": "- Birlesik spectra update komutu",
+            "release_url": "https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.7",
+        }
+        with mock.patch.dict(os.environ, {"SPECTRA_LANG": "tr"}), \
+             mock.patch("spectra.dist.selfupdate.check", return_value=fake_res), \
+             mock.patch("spectra.dist.devkit.status", return_value={"current": None, "link": None, "current_version": None, "compat": {"ok": True}}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli_main.main(["update", "--check"])
+            txt = out.getvalue()
+            self.assertIn("0.6.6 -> 0.6.7", txt)
+            self.assertIn("Birlesik spectra update komutu", txt)
+            self.assertIn("https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.7", txt)
 
 
 if __name__ == "__main__":

@@ -40,10 +40,10 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "devkit_status_line": "devkit (prism): {version} | durum: {compat}",
         "devkit_active_path": "  etkin yol: {path}",
         "devkit_installed_list": "  kurulu sürümler: {versions}",
-        "self_update_available": "güncelleme mevcut: {current} -> {latest} (çalıştırın: spectra self update)",
+        "self_update_available": "güncelleme mevcut: {current} -> {latest} (çalıştırın: spectra update)",
         "self_uptodate": "✔ güncel: spectra {current}",
         "self_updated": "✔ güncellendi: spectra {previous} -> {version}",
-        "self_source_checkout": "kaynak kopyası algılandı; 'git pull' kullanın (zorlamak için: spectra self update --force)",
+        "self_source_checkout": "kaynak kopyası algılandı; 'git pull' kullanın (zorlamak için: spectra update --force)",
         "self_no_releases": "yayınlanmış Spectra sürümü bulunamadı",
         "self_missing_sums": "{tag} yayınında SHA256SUMS eksik",
         "self_missing_whl": "{tag} yayınında .whl dosyası yok",
@@ -93,10 +93,10 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "devkit_status_line": "devkit (prism): {version} | status: {compat}",
         "devkit_active_path": "  active path: {path}",
         "devkit_installed_list": "  installed versions: {versions}",
-        "self_update_available": "update available: {current} -> {latest} (run: spectra self update)",
+        "self_update_available": "update available: {current} -> {latest} (run: spectra update)",
         "self_uptodate": "✔ up to date: spectra {current}",
         "self_updated": "✔ updated: spectra {previous} -> {version}",
-        "self_source_checkout": "running from source checkout; use 'git pull' (override: spectra self update --force)",
+        "self_source_checkout": "running from source checkout; use 'git pull' (override: spectra update --force)",
         "self_no_releases": "no published Spectra releases found",
         "self_missing_sums": "SHA256SUMS missing in release {tag}",
         "self_missing_whl": "no .whl asset in release {tag}",
@@ -172,9 +172,9 @@ _HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
     "tr": [
         ("Proje", [
             ("new", "Şablondan yeni proje oluştur"),
-            ("dev", "Geliştirme sunucusunu başlat (hot-reload)"),
+            ("dev", "Geliştirme sunucusunu başlat (masaüstü hot-reload)"),
             ("build", "Üretim paketi derle (Nuitka / PyInstaller)"),
-            ("mobile", "Mobil proje iskeleti ve Android derleme (init, sync, build, doctor)"),
+            ("mobile", "Android/mobil akışı (init, sync, build, run, doctor)"),
             ("doctor", "Ortam ve bağımlılık denetimi"),
         ]),
         ("Modüller", [
@@ -183,26 +183,21 @@ _HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
             ("restore", "Kilitli modülleri önbelleğe getir"),
             ("modules", "Modül ara, listele, güncelleme denetle, doğrula"),
         ]),
-        ("Geliştirici Araçları", [
-            ("prism", "Çalışan oturumu canlı izle (ui, tail, status, rules)"),
-            ("devkit", "DevKit (Prism + VS Code eklentisi) kur/güncelle/yönet"),
-            ("typegen", "TS/Python tip tanımlarını yenile"),
-            ("ci", "GitHub Actions derleme iş akışı üret"),
+        ("Araçlar", [
+            ("prism", "Canlı gözlem ve teşhis paneli (ui, tail, status, rules)"),
+            ("devkit", "DevKit (Prism + VS Code eklentisi) kurulumu ve durumu"),
+            ("gen", "Kod/şema/belge/CI üret (types, schema, docs, ci)"),
         ]),
-        ("Sistem & Bakım", [
-            ("self", "Spectra çekirdeğini denetle veya güncelle"),
-            ("schema", "IDE için spectra.schema.json üret"),
-            ("docs", "Yapılandırma belgesini üret"),
-            ("fetch-loader", "(Windows) WebView2Loader.dll indir"),
-            ("registry", "Modül deposu doğrula ve indeks üret"),
+        ("Güncelleme", [
+            ("update", "Spectra çekirdeğini ve kurulu araçları toplu güncelle (--check)"),
         ]),
     ],
     "en": [
         ("Project", [
             ("new", "Create a new project from a template"),
-            ("dev", "Start development server (hot-reload)"),
+            ("dev", "Start development server (desktop hot-reload)"),
             ("build", "Build production bundle (Nuitka / PyInstaller)"),
-            ("mobile", "Mobile project scaffold and Android build (init, sync, build, doctor)"),
+            ("mobile", "Android/mobile workflow (init, sync, build, run, doctor)"),
             ("doctor", "Check environment and prerequisites"),
         ]),
         ("Modules", [
@@ -211,18 +206,13 @@ _HELP_SECTIONS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
             ("restore", "Restore locked modules into cache"),
             ("modules", "Search, list, check outdated, or verify modules"),
         ]),
-        ("Developer Tools", [
-            ("prism", "Inspect a running session (ui, tail, status, rules)"),
-            ("devkit", "Install, update, or manage DevKit (Prism + VS Code)"),
-            ("typegen", "Regenerate TS/Python type definitions"),
-            ("ci", "Generate GitHub Actions build workflow"),
+        ("Tools", [
+            ("prism", "Live observer & diagnostics (ui, tail, status, rules)"),
+            ("devkit", "Install or manage DevKit (Prism + VS Code extension)"),
+            ("gen", "Generate project files (types, schema, docs, ci)"),
         ]),
-        ("System & Maintenance", [
-            ("self", "Check or update Spectra core"),
-            ("schema", "Write spectra.schema.json for IDE completion"),
-            ("docs", "Generate configuration reference docs"),
-            ("fetch-loader", "(Windows) Download WebView2Loader.dll"),
-            ("registry", "Validate and build a module registry index"),
+        ("Update", [
+            ("update", "Update Spectra core and all installed tools (--check)"),
         ]),
     ],
 }

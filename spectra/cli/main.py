@@ -237,6 +237,81 @@ def _print_release_notes(res: dict) -> None:
         print(f"  Tam sürüm notu: {url}")
 
 
+def cmd_update(a):
+    """Birleşik güncelleme: Spectra çekirdeği + kurulu DevKit + (proje içindeyse) modül durumu."""
+    from ..dist import devkit, feed, home as home_mod, selfupdate
+    only = getattr(a, "only", None)
+    check_only = bool(getattr(a, "check", False))
+    channel = getattr(a, "channel", "stable")
+    force = bool(getattr(a, "force", False))
+    vsix = bool(getattr(a, "vsix", False))
+
+    # 1. Spectra çekirdek
+    if only in (None, "core"):
+        try:
+            if check_only:
+                res = selfupdate.check(channel=channel)
+                if res["update_available"]:
+                    print(_t("self_update_available", current=res["current"], latest=res["latest"]))
+                    _print_release_notes(res)
+                else:
+                    print(_t("self_uptodate", current=res["current"]))
+            else:
+                res = selfupdate.update(force=force, channel=channel)
+                if res["updated"]:
+                    print(_t("self_updated", previous=res["previous"], version=res["version"]))
+                    _print_release_notes(res)
+                else:
+                    print(_t("self_uptodate", current=res["current"]))
+        except (selfupdate.SelfUpdateError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
+            if only == "core":
+                raise SystemExit(f"[update/core] {cli_error(str(exc))}")
+            print(f"[update/core] {cli_error(str(exc))}")
+
+    # 2. DevKit (Prism + opsiyonel VS Code eklentisi) — yalnızca kuruluysa veya --only devkit ise
+    if only in (None, "devkit"):
+        try:
+            st = devkit.status()
+            if only == "devkit" or st["current"] or st["link"]:
+                if check_only:
+                    cur = st["current_version"] or "yok"
+                    compat = _t("devkit_status_compat") if st["compat"]["ok"] else _t("devkit_status_incompat", reason=st["compat"]["reason"])
+                    print(_t("devkit_status_line", version=cur, compat=compat))
+                else:
+                    res = devkit.update(channel=channel, vsix=vsix)
+                    if res["updated"]:
+                        print(_t("devkit_updated", version=res["version"]))
+                    else:
+                        print(_t("devkit_uptodate", version=res["version"]))
+        except (devkit.DevkitError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
+            if only == "devkit":
+                raise SystemExit(f"[update/devkit] {cli_error(str(exc))}")
+            print(f"[update/devkit] {cli_error(str(exc))}")
+
+    # 3. Proje modülleri (yalnızca bir Spectra projesinin içindeysek bilgi amaçlı denetle)
+    if only is None and (Path.cwd() / "spectra.json").is_file():
+        try:
+            from ..registry import client as reg_client
+            outdated = reg_client.outdated(Path.cwd())
+            if outdated:
+                names = ", ".join(f"{o['id']} ({o['current']} -> {o['latest']})" for o in outdated)
+                print(f"[update/modules] güncel olmayan modüller: {names} (güncellemek için: spectra add <modül>)")
+        except Exception:
+            pass
+
+
+def cmd_gen(a):
+    act = a.gen_action
+    if act == "types":
+        cmd_typegen(a)
+    elif act == "schema":
+        cmd_schema(a)
+    elif act == "docs":
+        cmd_docs(a)
+    elif act == "ci":
+        cmd_ci(a)
+
+
 def cmd_self(a):
     from ..dist import feed, home as home_mod, selfupdate
     try:
@@ -347,7 +422,22 @@ def main(argv=None):
     t = ds.add_parser("link", help="yerel DevKit kaynak dizinini bağla"); t.add_argument("target")
     ds.add_parser("unlink", help="yerel DevKit bağını kaldır")
     ds.add_parser("status", help="kurulu DevKit durumunu göster")
-    s = sp.add_parser("self", help="Spectra çekirdeğini denetle ve güncelle"); s.set_defaults(f=cmd_self)
+    s = sp.add_parser("update", help="Spectra çekirdeğini ve kurulu tüm araçları toplu güncelle")
+    s.add_argument("--check", action="store_true", help="kurmadan yalnızca yeni sürümleri denetle")
+    s.add_argument("--only", choices=["core", "devkit"], help="yalnızca belirtilen bileşeni güncelle")
+    s.add_argument("--vsix", action="store_true", help="DevKit güncellenirken VS Code eklentisini de kur")
+    s.add_argument("--force", action="store_true", help="kaynak kopyası korumasını/sürüm kontrolünü aş")
+    s.add_argument("--channel", default="stable", choices=["stable", "beta"])
+    s.set_defaults(f=cmd_update)
+    s = sp.add_parser("gen", help="kod/şema/belge/CI üreticileri (types|schema|docs|ci)"); s.set_defaults(f=cmd_gen)
+    gs = s.add_subparsers(dest="gen_action", required=True)
+    t = gs.add_parser("types", help="TS/Python tip tanımlarını yenile"); t.add_argument("--path")
+    t = gs.add_parser("schema", help="IDE için spectra.schema.json yaz"); t.add_argument("--path")
+    t = gs.add_parser("docs", help="yapılandırma başvuru belgesini şemadan üret"); t.add_argument("--out", default="docs/config.md")
+    t = gs.add_parser("ci", help="CI iş akışı üret (GitHub Actions)"); t.add_argument("provider", nargs="?", default="github", choices=["github"])
+    t.add_argument("--path"); t.add_argument("--framework", default=f"https://github.com/SIRIUS-B1T3/spectra/releases/download/v{__version__}/spectra-{__version__}-py3-none-any.whl")
+    t.add_argument("--python", default="3.12")
+    s = sp.add_parser("self", help="(eski) Spectra çekirdeğini denetle/güncelle — yeni: spectra update"); s.set_defaults(f=cmd_self)
     ss = s.add_subparsers(dest="self_action", required=True)
     t = ss.add_parser("check", help="yeni Spectra sürümünü denetle")
     t.add_argument("--channel", default="stable", choices=["stable", "beta"])
