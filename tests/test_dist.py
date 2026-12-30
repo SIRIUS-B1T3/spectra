@@ -373,7 +373,7 @@ class DistInstallerTests(unittest.TestCase):
         cw = _make_core_wheel(self.tmp / "c.whl", "0.6.0")
         self.srv.add_core_release("0.6.0", cw)
         res = selfupdate.check(home=self.home, current_version="0.5.0")
-        self.assertEqual(res, {"current": "0.5.0", "latest": "0.6.0", "update_available": True})
+        self.assertEqual(res, {"current": "0.5.0", "latest": "0.6.0", "update_available": True, "notes": "", "release_url": ""})
 
     def test_15_selfupdate_refuses_source_checkout_without_force(self):
         self.assertTrue(selfupdate.is_source_checkout())

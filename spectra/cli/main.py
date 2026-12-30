@@ -205,7 +205,7 @@ def cmd_devkit(a):
 
 
 def cmd_mobile(a):
-    from .mobile import build_android, init_android, mobile_doctor, sync_android
+    from .mobile import build_android, init_android, mobile_doctor, run_android, sync_android
     act = a.mob_action
     if act == "doctor":
         d = mobile_doctor()
@@ -217,10 +217,24 @@ def cmd_mobile(a):
         out = init_android(root, overwrite=bool(a.force))
         print(f"✔ oluşturuldu: {out.relative_to(root)} (Android Gradle + Kotlin + Chaquopy)")
     elif act == "sync":
-        info = sync_android(root)
+        info = sync_android(root, dev_url=getattr(a, "dev_url", None))
         print(f"✔ senkronize edildi: {info['android_dir']} ({info['bundle_bytes'] / 1024:.1f} KiB, {info['files']} dosya)")
     elif act == "build":
         raise SystemExit(build_android(root, release=bool(a.release)))
+    elif act == "run":
+        raise SystemExit(run_android(root, release=bool(a.release), dev_url=getattr(a, "dev_url", None), serial=getattr(a, "serial", None)))
+
+
+def _print_release_notes(res: dict) -> None:
+    notes = (res.get("notes") or "").strip()
+    if notes:
+        lines = [ln.rstrip() for ln in notes.splitlines() if ln.strip()][:8]
+        print("\nSürüm notları:")
+        for ln in lines:
+            print(f"  {ln}")
+    url = (res.get("release_url") or "").strip()
+    if url:
+        print(f"  Tam sürüm notu: {url}")
 
 
 def cmd_self(a):
@@ -231,12 +245,14 @@ def cmd_self(a):
             res = selfupdate.check(channel=a.channel)
             if res["update_available"]:
                 print(_t("self_update_available", current=res["current"], latest=res["latest"]))
+                _print_release_notes(res)
             else:
                 print(_t("self_uptodate", current=res["current"]))
         elif act == "update":
             res = selfupdate.update(force=a.force, channel=a.channel)
             if res["updated"]:
                 print(_t("self_updated", previous=res["previous"], version=res["version"]))
+                _print_release_notes(res)
             else:
                 print(_t("self_uptodate", current=res["current"]))
     except (selfupdate.SelfUpdateError, feed.FeedError, home_mod.NotConfigured, ValueError) as exc:
@@ -298,12 +314,16 @@ def main(argv=None):
     s.add_argument("--archive", action="store_true", help="<ad>-<sürüm>-<platform>-<mimari>.tar.gz|zip üret")
     s.add_argument("--skip-preflight", action="store_true", help="sistem bağımlılığı denetimini atla")
     s.add_argument("--locked", action="store_true", help="spectra.lock uyuşmazsa derlemeyi durdur"); s.set_defaults(f=cmd_build)
-    s = sp.add_parser("mobile", help="mobil proje iskeleti ve Android derleme (init|sync|build|doctor)"); s.add_argument("--path"); s.set_defaults(f=cmd_mobile)
+    s = sp.add_parser("mobile", help="mobil proje iskeleti, Android derleme ve cihaza yükleme (init|sync|build|run|doctor)"); s.add_argument("--path"); s.set_defaults(f=cmd_mobile)
     ms = s.add_subparsers(dest="mob_action", required=True)
     t = ms.add_parser("init", help="Android Gradle/Kotlin projesi üret"); t.add_argument("target", choices=["android"]); t.add_argument("--force", action="store_true")
-    t = ms.add_parser("sync", help="VFS + backend'i Android projesine senkronize et"); t.add_argument("target", choices=["android"])
+    t = ms.add_parser("sync", help="VFS + backend'i Android projesine senkronize et"); t.add_argument("target", choices=["android"]); t.add_argument("--dev-url", help="UI hot reload için yerel dev sunucu URL'si (ör. http://127.0.0.1:5173)")
     t = ms.add_parser("build", help="Android APK derle"); t.add_argument("target", choices=["android"]); t.add_argument("--release", action="store_true")
-    ms.add_parser("doctor", help="mobil derleme araçlarını denetle (java/gradle/ANDROID_HOME)")
+    t = ms.add_parser("run", help="APK derle, bağlı Android cihaza/emülatöre yükle ve başlat")
+    t.add_argument("target", choices=["android"]); t.add_argument("--release", action="store_true")
+    t.add_argument("--dev-url", help="adb reverse ile bilgisayardaki dev sunucusuna bağlan (UI hot reload, ör. http://127.0.0.1:5173)")
+    t.add_argument("--serial", help="birden fazla cihaz bağlıysa ADB cihaz seri numarası")
+    ms.add_parser("doctor", help="mobil derleme araçlarını denetle (java/gradle/adb/ANDROID_HOME)")
     s = sp.add_parser("schema", help="IDE için spectra.schema.json yaz (otomatik tamamlama)"); s.add_argument("--path"); s.set_defaults(f=cmd_schema)
     s = sp.add_parser("docs", help="config başvuru belgesini şemadan üret"); s.add_argument("--out", default="docs/config.md"); s.set_defaults(f=cmd_docs)
     s = sp.add_parser("ci", help="CI iş akışı üret (platform matrisi)"); s.add_argument("provider", choices=["github"])

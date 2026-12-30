@@ -26,7 +26,23 @@ spectra mobile sync android
 # 4. Android APK derle (varsayılan: debug; release için --release)
 spectra mobile build android
 spectra mobile build android --release
+
+# 5. Derle, bağlı telefona/emülatöre yükle ve başlat (Android Studio Run gibi)
+spectra mobile run android
+
+# 6. Bilgisayardaki dev sunucusuna bağlanarak UI Hot Reload ile çalıştır (adb reverse)
+spectra mobile run android --dev-url http://127.0.0.1:5173
 ```
+
+## Android İzinleri (`AndroidManifest.xml`)
+
+İzinler tek doğruluk kaynağı olarak `mobile/android/app/src/main/AndroidManifest.xml` dosyasında yönetilir (`spectra mobile sync` bu dosyayı ezmez). Örneğin parmak izi / biyometrik doğrulama için:
+
+```xml
+<uses-permission android:name="android.permission.USE_BIOMETRIC" />
+```
+
+Çalışma anında Python/JS tarafında `permissions` modülüyle hem kısa adları (`camera`, `biometric`, `bluetooth`, `nfc`, `vibrate`) hem de herhangi bir ham `android.permission.*` dizesini sorgulayabilirsiniz.
 
 ## Üretilen Android Yapısı (`mobile/android/`)
 

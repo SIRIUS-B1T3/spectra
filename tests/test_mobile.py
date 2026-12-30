@@ -100,6 +100,54 @@ class MobileDriverAndScaffoldTests(unittest.TestCase):
             self.assertTrue((out / "app" / "src" / "main" / "python" / "spectra" / "__init__.py").is_file())
             self.assertIn("java", mobile_doctor())
 
+            # dev_url ile hot-reload yapılandırması yazılıp normal sync ile temizlenmeli
+            sync_android(root, dev_url="http://127.0.0.1:5173")
+            dev_cfg = out / "app" / "src" / "main" / "python" / "spectra_android_dev.json"
+            self.assertTrue(dev_cfg.is_file())
+            self.assertEqual(json.loads(dev_cfg.read_text(encoding="utf-8"))["dev_url"], "http://127.0.0.1:5173")
+            sync_android(root)
+            self.assertFalse(dev_cfg.exists())
+
+    def test_03_run_android_sets_adb_reverse_installs_and_launches(self):
+        from unittest import mock
+        from spectra.cli import mobile as mob
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "spectra.config.json").write_text(json.dumps({"app": {"id": "com.sirius.demo", "name": "DemoApp"}}), encoding="utf-8")
+            apk = root / "mobile" / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
+            apk.parent.mkdir(parents=True, exist_ok=True)
+            apk.write_bytes(b"PK")
+
+            cmds = []
+            def fake_run(cmd, **kw):
+                cmds.append(cmd)
+                return mock.Mock(returncode=0, stdout="")
+
+            with mock.patch.object(mob, "mobile_doctor", return_value={"adb": "/usr/bin/adb"}), \
+                 mock.patch.object(mob, "_adb_devices", return_value=["emulator-5554"]), \
+                 mock.patch.object(mob, "build_android", return_value=0), \
+                 mock.patch.object(mob.subprocess, "run", side_effect=fake_run):
+                rc = mob.run_android(root, dev_url="http://127.0.0.1:5173")
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(cmds[0], ["/usr/bin/adb", "-s", "emulator-5554", "reverse", "tcp:5173", "tcp:5173"])
+            self.assertEqual(cmds[1], ["/usr/bin/adb", "-s", "emulator-5554", "install", "-r", str(apk)])
+            self.assertEqual(cmds[2], ["/usr/bin/adb", "-s", "emulator-5554", "shell", "am", "start", "-n", "com.sirius.demo/.MainActivity"])
+
+    def test_04_release_notes_and_html_url_parsed(self):
+        from spectra.dist import feed
+        rels = feed.parse_releases([{
+            "tag_name": "v0.6.6",
+            "draft": False,
+            "prerelease": False,
+            "body": "- Yeni ozellik\n- Hata duzeltmesi",
+            "html_url": "https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.6",
+            "assets": [],
+        }])
+        self.assertEqual(len(rels), 1)
+        self.assertIn("Yeni ozellik", rels[0].notes)
+        self.assertEqual(rels[0].html_url, "https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.6")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

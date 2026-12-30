@@ -1,5 +1,5 @@
 """Spectra — Python backend + native OS webview frontend."""
-__version__ = "0.6.5"   # UI JS hata yakalama (Prism P0302) + yerleşik system modülü listeleme + mobil docs
+__version__ = "0.6.6"   # UI JS hata yakalama (Prism P0302) + yerleşik system modülü listeleme + mobil docs
 
 from .core.app import App, Abort, BootstrapContext          # noqa: E402
 from .core.router import CallContext, RpcError              # noqa: E402

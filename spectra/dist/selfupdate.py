@@ -104,6 +104,8 @@ def check(
         "current": str(cur),
         "latest": str(latest.version),
         "update_available": latest.version > cur,
+        "notes": latest.notes,
+        "release_url": latest.html_url,
     }
 
 
@@ -128,7 +130,14 @@ def update(
 
     rel = releases[0]
     if not force and rel.version <= cur:
-        return {"updated": False, "current": str(cur), "latest": str(rel.version), "devkit_warning": None}
+        return {
+            "updated": False,
+            "current": str(cur),
+            "latest": str(rel.version),
+            "devkit_warning": None,
+            "notes": rel.notes,
+            "release_url": rel.html_url,
+        }
 
     if "SHA256SUMS" not in rel.assets:
         raise SelfUpdateError(t("self_missing_sums", tag=rel.tag))
@@ -179,6 +188,8 @@ def update(
         "previous": str(cur),
         "version": str(rel.version),
         "devkit_warning": devkit_warning,
+        "notes": rel.notes,
+        "release_url": rel.html_url,
     }
 
 

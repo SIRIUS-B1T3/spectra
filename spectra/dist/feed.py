@@ -272,6 +272,8 @@ class Release:
     version: Version
     prerelease: bool
     assets: dict[str, str]
+    notes: str = ""
+    html_url: str = ""
 
 
 def parse_releases(data: Any, channel: str = "stable") -> list[Release]:
@@ -304,7 +306,9 @@ def parse_releases(data: Any, channel: str = "stable") -> list[Release]:
                 aurl = str(a.get("browser_download_url") or "").strip()
                 if aname and aurl:
                     assets[aname] = aurl
-        out.append(Release(tag=tag, version=ver, prerelease=is_pre, assets=assets))
+        notes = str(item.get("body") or "").strip()
+        html_url = str(item.get("html_url") or "").strip()
+        out.append(Release(tag=tag, version=ver, prerelease=is_pre, assets=assets, notes=notes, html_url=html_url))
 
     out.sort(key=lambda r: r.version, reverse=True)
     return out

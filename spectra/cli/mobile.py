@@ -187,8 +187,18 @@ def start(data_dir: str) -> str:
     global _STARTED
     with _LOCK:
         if not _STARTED:
+            import json as _json
             here = Path(__file__).resolve().parent
-            os.environ["FW_MODE"] = "prod"
+            dev_cfg = here / "spectra_android_dev.json"
+            dev_url = ""
+            if dev_cfg.is_file():
+                try:
+                    dev_url = str(_json.loads(dev_cfg.read_text(encoding="utf-8")).get("dev_url") or "")
+                except Exception:
+                    dev_url = ""
+            os.environ["FW_MODE"] = "dev" if dev_url else "prod"
+            if dev_url:
+                os.environ["FW_DEV_URL"] = dev_url
             os.environ["FW_DRIVER"] = "android"
             os.environ["FW_APP_DIR"] = str(here)
             os.environ["FW_DATA_DIR"] = data_dir
@@ -248,8 +258,9 @@ def init_android(root: Path, *, overwrite: bool = False) -> Path:
     return out
 
 
-def sync_android(root: Path) -> dict[str, Any]:
+def sync_android(root: Path, *, dev_url: str | None = None) -> dict[str, Any]:
     """VFS `app_bundle.zip`, `backend/` ve `spectra/` çekirdeğini `mobile/android/app/src/main/python/` içine kopyalar."""
+    import json as _json
     cfg = Config.load(find_config_file(root))
     out = init_android(root, overwrite=False)
     py_dir = out / "app" / "src" / "main" / "python"
@@ -259,6 +270,12 @@ def sync_android(root: Path) -> dict[str, Any]:
     ctx = BuildContext(root, cfg, stage)
     blob, manifest = assemble_blob(root, cfg, ctx)
     (py_dir / "app_bundle.zip").write_bytes(blob)
+
+    dev_cfg = py_dir / "spectra_android_dev.json"
+    if dev_url:
+        dev_cfg.write_text(_json.dumps({"dev_url": dev_url}), encoding="utf-8")
+    elif dev_cfg.exists():
+        dev_cfg.unlink()
 
     ign = shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", "node_modules", "tests", "templates", "js_sdk")
     be_dst = py_dir / "backend"
@@ -271,7 +288,7 @@ def sync_android(root: Path) -> dict[str, Any]:
     shutil.copytree(sp_src, sp_dst, ignore=ign)
 
     shutil.rmtree(stage, ignore_errors=True)
-    return {"android_dir": str(out), "bundle_bytes": len(blob), "files": len(manifest["files"])}
+    return {"android_dir": str(out), "bundle_bytes": len(blob), "files": len(manifest["files"]), "dev_url": dev_url or ""}
 
 
 def mobile_doctor() -> dict[str, Any]:
@@ -284,8 +301,22 @@ def mobile_doctor() -> dict[str, Any]:
     }
 
 
-def build_android(root: Path, *, release: bool = False) -> int:
-    info = sync_android(root)
+def _adb_base(adb: str, serial: str | None = None) -> list[str]:
+    return [adb, "-s", serial] if serial else [adb]
+
+
+def _adb_devices(adb: str) -> list[str]:
+    r = subprocess.run([adb, "devices"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    devs: list[str] = []
+    for line in r.stdout.splitlines()[1:]:
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[1] == "device":
+            devs.append(parts[0])
+    return devs
+
+
+def build_android(root: Path, *, release: bool = False, dev_url: str | None = None) -> int:
+    info = sync_android(root, dev_url=None if release else dev_url)
     android_dir = Path(info["android_dir"])
     gradlew = android_dir / ("gradlew.bat" if os.name == "nt" else "gradlew")
     gradle_cmd = str(gradlew) if gradlew.is_file() else shutil.which("gradle")
@@ -301,4 +332,51 @@ def build_android(root: Path, *, release: bool = False) -> int:
     return r.returncode
 
 
-__all__ = ["init_android", "sync_android", "build_android", "mobile_doctor"]
+def run_android(root: Path, *, release: bool = False, dev_url: str | None = None, serial: str | None = None) -> int:
+    """APK derler, bağlı Android cihaza/emülatöre yükler (`adb install -r`) ve başlatır (`am start`).
+    `dev_url` verilirse `adb reverse` ile bilgisayardaki dev sunucusunu telefona bağlayıp UI hot reload sağlar."""
+    from urllib.parse import urlsplit
+    doc = mobile_doctor()
+    adb = doc.get("adb")
+    if not adb:
+        print("[mobile] hata: 'adb' bulunamadı (Android platform-tools kurulu ve PATH'te olmalı).")
+        return 1
+    devs = _adb_devices(adb)
+    if not devs and not serial:
+        print("[mobile] hata: bağlı Android cihazı veya emülatör bulunamadı (`adb devices` boş).")
+        return 1
+    target_serial = serial or (devs[0] if len(devs) == 1 else None)
+    if len(devs) > 1 and not target_serial:
+        print(f"[mobile] birden fazla cihaz bağlı ({', '.join(devs)}); --serial ile hedef seçin.")
+        return 1
+    base = _adb_base(adb, target_serial)
+
+    if dev_url and not release:
+        port = urlsplit(dev_url).port
+        if port:
+            subprocess.run([*base, "reverse", f"tcp:{port}", f"tcp:{port}"], check=False)
+            print(f"[mobile] adb reverse aktif: cihaz tcp:{port} → bilgisayar tcp:{port} (UI hot reload)")
+
+    rc = build_android(root, release=release, dev_url=dev_url)
+    if rc != 0:
+        return rc
+
+    cfg = Config.load(find_config_file(root))
+    app_id = _safe_android_id(str(cfg.get("app.id") or "com.spectra.app"))
+    android_dir = root / "mobile" / "android"
+    apk_dir = android_dir / "app" / "build" / "outputs" / "apk" / ("release" if release else "debug")
+    apks = sorted(apk_dir.glob("*.apk")) if apk_dir.is_dir() else []
+    if not apks:
+        print(f"[mobile] hata: APK bulunamadı ({apk_dir}).")
+        return 1
+    apk = apks[0]
+    print(f"[mobile] kuruluyor: {apk.name} → {target_serial or 'cihaz'}")
+    ins = subprocess.run([*base, "install", "-r", str(apk)])
+    if ins.returncode != 0:
+        return ins.returncode
+    print(f"[mobile] başlatılıyor: {app_id}/.MainActivity")
+    launch = subprocess.run([*base, "shell", "am", "start", "-n", f"{app_id}/.MainActivity"])
+    return launch.returncode
+
+
+__all__ = ["init_android", "sync_android", "build_android", "run_android", "mobile_doctor"]
