@@ -8,7 +8,6 @@
 | [javascript-api.md](javascript-api.md) | `@spectra/api`, HTML öznitelikleri, eklentiler |
 | [building.md](building.md) | Derleme: Nuitka/PyInstaller, bayraklar, **bellek/OOM**, **harici paketler (yt-dlp)**, kaynak modları, CI |
 | [system-and-modules.md](system-and-modules.md) | Dosya diyalogları (gerçek yol), pano, URL/dosya açma; **güncellenebilir modüller** |
-| [mobile.md](mobile.md) | **Mobil destek (Android & iOS)**: `MobileWebViewDriver`, `spectra mobile`, Chaquopy ve mobil modüller |
 | [troubleshooting.md](troubleshooting.md) | Linux render/GPU, derleme hataları, ortam değişkenleri |
 | [design-notes.md](design-notes.md) | Tasarım kararları, spec'ten sapmalar, ölçümler |
 

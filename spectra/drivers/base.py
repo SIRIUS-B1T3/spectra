@@ -187,8 +187,6 @@ DRIVER_MODULES = {
     "win32": "spectra.drivers.win32_webview2",
     "darwin": "spectra.drivers.darwin_wkwebview",
     "linux": "spectra.drivers.linux_webkit",
-    "android": "spectra.drivers.mobile_webview",
-    "ios": "spectra.drivers.mobile_webview",
 }
 
 
@@ -207,6 +205,4 @@ def create_driver(cfg: WindowConfig, handler: DriverHandler, name: Optional[str]
         from .win32_webview2 import Win32WebView2Driver; return Win32WebView2Driver(cfg, handler)
     if name == "darwin":
         from .darwin_wkwebview import DarwinWKWebViewDriver; return DarwinWKWebViewDriver(cfg, handler)
-    if name in ("android", "ios"):
-        from .mobile_webview import MobileWebViewDriver; return MobileWebViewDriver(cfg, handler, mobile_os=name)
     from .linux_webkit import LinuxWebKitDriver; return LinuxWebKitDriver(cfg, handler)

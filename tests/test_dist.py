@@ -513,6 +513,19 @@ class DistInstallerTests(unittest.TestCase):
             self.assertIn("Birlesik spectra update komutu", txt)
             self.assertIn("https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.7", txt)
 
+    def test_24_release_notes_and_html_url_parsed(self):
+        rels = feed.parse_releases([{
+            "tag_name": "v0.6.8",
+            "draft": False,
+            "prerelease": False,
+            "body": "- Masaustu odagina donuldu",
+            "html_url": "https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.8",
+            "assets": [],
+        }])
+        self.assertEqual(len(rels), 1)
+        self.assertIn("Masaustu odagina donuldu", rels[0].notes)
+        self.assertEqual(rels[0].html_url, "https://github.com/SIRIUS-B1T3/spectra/releases/tag/v0.6.8")
+
 
 if __name__ == "__main__":
     unittest.main()

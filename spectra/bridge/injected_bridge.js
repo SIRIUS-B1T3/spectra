@@ -12,22 +12,7 @@
     if (window.chrome && window.chrome.webview) return window.chrome.webview.postMessage(s);
     var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.fw;
     if (h) return h.postMessage(s);
-    if (window.__SPECTRA_MOBILE__) {
-      var mb = window.__SPECTRA_MOBILE__;
-      fetch(mb.base + "/_fw/rpc", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-FW-Token": mb.token },
-        body: s
-      }).catch(function (e) { console.error("[spectra] mobile rpc error:", e); });
-      return;
-    }
     throw new Error("[spectra] native bridge not available");
-  }
-  if (window.__SPECTRA_MOBILE__ && typeof EventSource !== "undefined") {
-    var _mb = window.__SPECTRA_MOBILE__;
-    var _es = new EventSource(_mb.base + "/_fw/events?token=" + encodeURIComponent(_mb.token));
-    _es.addEventListener("msg", function (ev) { try { recv(ev.data); } catch (e) { console.error(e); } });
-    _es.addEventListener("eval", function (ev) { try { (0, eval)(JSON.parse(ev.data)); } catch (e) { console.error(e); } });
   }
   function send(obj) { obj._fw = C.token; nativePost(JSON.stringify(obj)); }
 
